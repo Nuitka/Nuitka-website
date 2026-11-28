@@ -11,7 +11,7 @@ This document outlines the changes for the upcoming **Nuitka**
 includes details on hot-fixes applied to the current stable release,
 |NUITKA_VERSION|.
 
-It currently covers changes up to version **4.4rc13**.
+It currently covers changes up to version **4.4**.
 
 **************************************************
  **Nuitka** Release |NUITKA_VERSION_NEXT| (Draft)
@@ -1213,6 +1213,16 @@ Bug Fixes
    while constants started at one, so runtime information cache names
    were not stable. They now start at one.
 
+-  **Plugins:** Fix, Qt plugin handling only checked the system
+   ``patchelf`` and aborted for versions 0.10 and 0.11, which are known
+   to corrupt Qt plugin metadata when rewriting the RPATH. A
+   ``patchelf`` version 0.12 or newer is now downloaded into the private
+   pip space when the system one is missing or unsuitable, and used for
+   all RPATH changes, with the broken 0.18.0 release rejected outside
+   distributions that have a fixed build. The check only runs in
+   standalone mode, and binary-only private pip packages are now located
+   through their metadata, since ``patchelf`` installs no module.
+
 -  **Windows:** Fix, removing a directory tree with links on Python
    before 3.8 followed junctions and symlinks and deleted the contents
    of their target directories instead of only the links, which could
@@ -1541,8 +1551,9 @@ Bug Fixes
    although Python 3.12+ slices are hashable when their components are.
    Slice hashability now follows the components, ranges, unions, generic
    aliases, and anonymous values are handled in constant hashability
-   checks, and the bitwise, matrix multiplication, and bytearray modulo
-   shape tables were corrected.
+   checks, ``sys.version_info`` is hashed on Python 2.7, where it is a
+   struct sequence rather than a tuple, and the bitwise, matrix
+   multiplication, and bytearray modulo shape tables were corrected.
 
 -  **Compatibility:** Fix, ``with`` and ``async with`` looked up
    ``__enter__``/``__aenter__`` before ``__exit__``/``__aexit__`` and
@@ -1758,6 +1769,12 @@ Bug Fixes
    standard library module used a nonexistent attribute and could crash.
    It now uses the actual module filename found during import.
 
+-  **UI:** Fix, flushing the standard output streams could abort with
+   ``BrokenPipeError`` when the output was piped, e.g. into ``head``, or
+   with ``EINVAL`` for a detached Windows console, and the line-buffered
+   redirector writes and flushes had the same problem. These errors are
+   now ignored, while other errors still propagate.
+
 -  **Reports:** Sensitive option values are now redacted in compilation
    reports and container command output by matching option name
    patterns, including abbreviated long options, with default patterns
@@ -1944,7 +1961,20 @@ Package Support
    module.
 
 -  **Standalone:** Removed the unnecessary ``pyarrow._*`` implicit
-   imports for ``dask.dataframe``.
+   imports for ``dask.dataframe``, keeping only the substrait and
+   parquet encryption submodules of ``pyarrow``, which are imported
+   dynamically.
+
+-  **Standalone:** The ``accessible_output2`` package configuration now
+   includes the DLLs of its ``lib`` directory for Windows only, instead
+   of including the directory as data files on all platforms, since that
+   directory only contains Windows screen reader DLLs.
+
+-  **Standalone:** Added lazy loader support for ``filelock``, covering
+   its lazy attributes, the ``_EXPORTS`` mapping of ``filelock._soft``,
+   and the async exports in ``filelock._soft._read_write`` and
+   ``filelock._sqlite``. ``filelock.asyncio`` is now followed for
+   ``filelock`` 3.15 and later.
 
 New Features
 ============
@@ -2816,6 +2846,14 @@ Organizational
    checkers, which described them as insisting on the tools being
    installed.
 
+-  **UI:** Installed Python interpreters for the same version are now
+   sorted with 64-bit ones first, detected by asking each candidate for
+   its pointer size, and path order is kept for equal architecture.
+   Tools that select an installed Python, e.g. ``nuitka-watch``, could
+   previously pick the 32-bit installation when both architectures were
+   installed, which has less address space and for which some packages
+   provide no 32-bit wheels.
+
 -  **Quality:** ``codespell`` now ignores third-party ``inline_copy``
    files, and no matching files are reported as an informational message
    instead of an error.
@@ -2858,6 +2896,11 @@ Organizational
 -  **Watch:** The watch tool now records a hash of
    ``NUITKA_EXTRA_OPTIONS`` in the report and recompiles when it
    changes, falling back to the recorded command line for older reports.
+
+-  **Watch:** The watch tool now sets ``LC_ALL`` and ``LANG`` to ``C``
+   and ``VSLANG`` to ``1033``, so compiler output is not localized and
+   ``pipenv`` does not warn about a missing ``LANG``, making compilation
+   reports reproducible regardless of the developer's locale.
 
 -  **Project:** Clarified the comment and work-in-progress rules to
    preserve existing TODOs, disabled code, and commercial plugin
