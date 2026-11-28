@@ -98,6 +98,9 @@ Python
 listed here, don't worry; it's being worked on and added as soon as
 possible.
 
+Experimental support for **Python 3.16** is also available, but it is
+only partially supported at this time.
+
 .. admonition:: Special cases need 2 Python installations
 
    In some scenarios, you might need to download an additional Python

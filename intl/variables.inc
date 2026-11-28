@@ -22,7 +22,7 @@
 
 .. |SUPPORTED_PYTHON_MAX| replace::
 
-   3.14
+   3.15
 
 .. |SUPPORTED_PYTHONS| replace::
 
