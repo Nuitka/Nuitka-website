@@ -24,7 +24,7 @@
     "html-minifier-next": "^1.1.5",
     "postcss": "^8.5.25",
     "postcss-cli": "^11.0.1",
-    "terser": "^5.36.0"
+    "terser": "^5.51.4"
   },
   "devDependencies": {
     "@fullhuman/postcss-purgecss": "^8.0.0"
