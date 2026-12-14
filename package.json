@@ -20,7 +20,7 @@
   "license": "ASF2.0",
   "dependencies": {
     "autoprefixer": "^10.4.21",
-    "cssnano": "^7.0.7",
+    "cssnano": "^10.1.1",
     "html-minifier-next": "^1.1.5",
     "postcss": "^8.5.25",
     "postcss-cli": "^11.0.1",
