@@ -89,6 +89,37 @@ Bug Fixes
       print(mutate())
       # 4.4: False (bug), 4.4.1: True (correct)
 
+-  **Python 2.6:** Fix, the inline ordered dictionary used there had
+   broken ``pop()``, ``popitem()``, and ``__setstate__()`` methods.
+   ``pop()`` now removes the key from the ordering list and raises
+   ``KeyError`` or returns its default when the key is missing,
+   ``popitem()`` takes no key argument, pops the last key, and raises
+   ``KeyError`` when empty, and ``__setstate__()`` updates the instance
+   instead of the passed state dictionary. (Fixed in 4.4.2 already.)
+
+-  **Python3:** Fix, before Python 3.12, contractions are separate
+   functions whose first argument is the outermost iterator, so
+   zero-argument ``super()`` did not use that iterator as its object
+   argument. The contraction iterator is now used as the object argument
+   like CPython, and unused closure variables are only removed once
+   module scopes are complete, avoiding a ``KeyError`` during
+   optimization when ``__class__`` usages were not traced yet. (Fixed in
+   4.4.2 already.)
+
+-  **Standalone:** Fix, ``patchelf`` could report ``symbol table refers
+   to a non-existent section, skipping`` for valid binaries, which was
+   treated as fatal error output and aborted RPATH modifications. The
+   message is now ignored like other non-error output. (Fixed in 4.4.2
+   already.)
+
+-  **Windows:** Fix, with the console disabled, the ``NUL`` files opened
+   for ``sys.stdout`` and ``sys.stderr`` had their C runtime file
+   descriptor numbers stored as Win32 standard handles. Child processes
+   inheriting them received an unrelated kernel object or nothing, which
+   could make ``subprocess`` launches fail. The handle is now obtained
+   with ``_get_osfhandle()`` before ``SetStdHandle()`` is called. (Fixed
+   in 4.4.2 already.)
+
 Package Support
 ===============
 
@@ -105,6 +136,17 @@ Package Support
    positional signature because their fake code objects cannot be
    re-created and the argument count is derived from ``co_argcount``.
    (Added in 4.4.1 already.)
+
+-  **Standalone:** Added support for newer ``PyAV`` versions, including
+   the missing implicit ``av._cyutil`` dependency. (Added in 4.4.2
+   already.)
+
+-  **Standalone:** Added the missing implicit import for the
+   ``pyvisa_py`` backend to ``pyvisa``. (Added in 4.4.2 already.)
+
+-  **Standalone:** Added the missing implicit imports of
+   ``pyexcel_io.readers``, ``pyexcel_io.writers``, and
+   ``pyexcel_io.database`` for ``pyexcel_io``. (Added in 4.4.2 already.)
 
 New Features
 ============
@@ -144,6 +186,37 @@ Organizational
    check, so downloads needed by that check can be allowed without
    prompting. (Added in 4.4.1 already.)
 
+-  **Debian:** Fix, permission fixing for copied Debian build trees
+   missed empty directories and the root directory, and the copy helper
+   for writable GnuPG homes did not skip agent sockets or restrict
+   permissions to the owner. It now covers the whole tree, skips ``S.*``
+   entries in the GnuPG home, keeps ``debian/pbuilder-hookdir`` hooks
+   executable, and sets copied files and directories to owner-only
+   permissions. (Fixed in 4.4.2 already.)
+
+-  **Debian:** ``pbuilder`` builds did not recover from transient
+   package download failures and their output was not retained. They now
+   make up to three attempts for such failures, log to ``/var/tmp``, and
+   configure apt retries in the chroot with the ``H01apt-retries`` hook.
+   (Fixed in 4.4.2 already.)
+
+-  **Debian:** Debian mentors uploads could not create GnuPG agent
+   sockets in the mounted home and did not synchronize the clock or
+   check ``debuild`` failures. Uploads now use a writable ``GNUPGHOME``
+   copy, synchronize the time first, and run ``debuild`` with error
+   checking in the right directory. (Fixed in 4.4.2 already.)
+
+-  **Release:** Fixed the package data patterns to include both
+   ``LICENSE`` and ``LICENCE`` files in inline copies, added the missing
+   ``optcomplete``, ``libbacktrace``, and ``hmac_sha256`` files,
+   corrected the ``aix_dll_addr`` inline copy path, and included the
+   ``generate_header`` templates. (Fixed in 4.4.2 already.)
+
+-  **Quality:** Added the missing Windows ``.cmd`` launchers for
+   ``autoformat-nuitka-source-stdio`` and ``nuitka-watch``, locating
+   Python through ``PATH`` or the VS Code alias file like the other tool
+   launchers. (Added in 4.4.2 already.)
+
 Tests
 =====
 
@@ -152,7 +225,11 @@ Tests
 Cleanups
 ========
 
--  None yet.
+-  **Windows:** The buffer size passed to ``swprintf`` during onefile
+   temporary path expansion counted bytes instead of wide characters. It
+   now counts wide characters as the API expects, with no behavior
+   change since timestamp strings fit the buffer either way. (Fixed in
+   4.4.2 already.)
 
 Summary
 =======
