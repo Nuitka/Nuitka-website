@@ -120,6 +120,30 @@ Bug Fixes
    with ``_get_osfhandle()`` before ``SetStdHandle()`` is called. (Fixed
    in 4.4.2 already.)
 
+-  **Python3:** Fix, in 4.4.2, zero-argument ``super()`` in the
+   outermost iterable of a contraction was treated as if it were inside
+   the contraction body and used the contraction iterator as its object
+   argument, although CPython evaluates that iterable in the enclosing
+   scope. The enclosing scope is now used while the iterator variable is
+   being assigned, so cases like ``[x for x in super().items()]`` and
+   generator expressions match CPython again, while ``super()`` inside
+   the contraction body still uses the iterator. (Fixed in 4.4.3
+   already.)
+
+-  **macOS:** Fix, stripping shared libraries that were already
+   stripped, as common with pre-stripped third-party libraries, produced
+   ``input object file already stripped`` and was treated as fatal error
+   output that aborted the build. The warning is now ignored when
+   filtering ``strip`` output. (Fixed in 4.4.3 already.)
+
+-  **Profiling:** Fix, ``PerfCounters`` closed its file descriptors only
+   when ``getValues()`` was called, so timer reports that never read
+   them kept them open, and code generation requested its counters
+   before the timer had stopped. Counter groups are now stopped, read,
+   and closed together with values retained for later reporting, and
+   timer reports that do not need counters, e.g. plugin timing, skip
+   creating them. (Fixed in 4.4.3 already.)
+
 Package Support
 ===============
 
@@ -205,6 +229,11 @@ Organizational
    check ``debuild`` failures. Uploads now use a writable ``GNUPGHOME``
    copy, synchronize the time first, and run ``debuild`` with error
    checking in the right directory. (Fixed in 4.4.2 already.)
+
+-  **Debian:** Fix, the pbuilder hook testing the installed Debian
+   package ran tests with ``/usr/bin/nuitka2`` unconditionally and
+   failed when that entry point was not installed. The test is now only
+   run if the executable exists. (Fixed in 4.4.3 already.)
 
 -  **Release:** Fixed the package data patterns to include both
    ``LICENSE`` and ``LICENCE`` files in inline copies, added the missing
