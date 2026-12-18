@@ -11,7 +11,7 @@ This document outlines the changes for the upcoming **Nuitka**
 includes details on hot-fixes applied to the current stable release,
 |NUITKA_VERSION|.
 
-It currently covers changes up to version **4.5rc1**.
+It currently covers changes up to version **4.5rc3**.
 
 **************************************************
  **Nuitka** Release |NUITKA_VERSION_NEXT| (Draft)
@@ -144,6 +144,291 @@ Bug Fixes
    timer reports that do not need counters, e.g. plugin timing, skip
    creating them. (Fixed in 4.4.3 already.)
 
+-  Fix, ordering comparisons of lists could crash when an element
+   comparison modified or shortened one of the lists, since the helpers
+   relied on a separate flag and reused element pointers across user
+   code. The helpers now check the loop index against the current list
+   sizes and hold references to the compared elements, matching CPython.
+
+-  Fix, runtime profiling startup leaked the ``site`` import result on
+   success and left an error state when the import failed, and the
+   ``vmprof`` enable and disable calls leaked their function, argument,
+   and result references. These references are now released and a
+   missing ``site`` module is ignored.
+
+-  Fix, the resource reader for compiled packages did not handle
+   ``os.PathLike`` children in ``joinpath`` and ``__truediv__``,
+   returned subclasses instead of exact strings for ``name`` and path
+   properties, and computed ``suffix`` and ``stem`` incorrectly for
+   leading or trailing dots. It now uses ``os.fspath``, converts to
+   exact strings, follows ``pathlib`` semantics, returns
+   ``NotImplemented`` for foreign types, and propagates path errors.
+
+-  Fix, generated error exits emitted assertions after releasing the
+   temporaries they inspected, which could inspect freed values in debug
+   builds, and normal and deferred release names were collected
+   inconsistently. Assertions are now emitted before releases, and both
+   kinds are collected in one pass while deferred releases remain on the
+   non-error path.
+
+-  Fix, ``copyStringSafeN`` rejected copying exactly ``buffer_size - 1``
+   characters, aborting on valid input that filled the buffer before the
+   terminating NUL. It now allows the full capacity, stops at the source
+   NUL, and uses overlap-safe copies in the safe string helpers.
+
+-  Fix, resolving a binary path crashed with a null pointer when
+   ``PATH`` was unset, since the missing value was passed to ``strdup``.
+   An unset ``PATH`` is now treated as an empty search list, so the
+   normal could-not-resolve error is reported instead.
+
+-  Fix, truth value checks on ``dict`` and ``set`` displays could drop
+   ``__hash__`` and ``__eq__`` side effects or fail to raise
+   ``TypeError`` for unhashable keys, unlike CPython. Truth checks now
+   preserve those side effects and errors; function defaults, lambda
+   bodies, and short-circuit operands also keep their evaluation order
+   during truth checks.
+
+-  Fix, built-in star import handling leaked the item reference when
+   rejecting a non-string name from ``__all__`` and when skipping a
+   private name. The reference is now released in both cases.
+
+-  Fix, path template expansion lacked bounds checks for unmatched ``}``
+   characters, overlong variable names, and the terminating NUL in both
+   wide and narrow helpers, which could overrun buffers. Expansion now
+   rejects these cases.
+
+-  Fix, discarded ``and`` and ``or`` results could lose nested side
+   effects and exception order, and flattening ``ExpressionSideEffects``
+   dropped nested expressions. Truth-capable temporaries are now used
+   for void targets, and nested side effects are retained.
+
+-  Fix, multi-pair dictionary displays on Python 3.5 and later inserted
+   pairs as they were evaluated instead of evaluating all keys and
+   values first like CPython, so hashing or a failing later pair could
+   observe a partially built dictionary. All keys and values are now
+   evaluated and staged first, with borrowed values protected and staged
+   references released on errors.
+
+-  Fix, set displays hashed and inserted elements as they were evaluated
+   instead of evaluating all elements first like CPython. Elements are
+   now staged before hashing, borrowed elements are protected against
+   control-flow escapes, and staged temporaries are released on error.
+
+-  Fix, exception normalization and
+   ``SET_CURRENT_EXCEPTION_TYPE0_VALUE0`` and
+   ``SET_CURRENT_EXCEPTION_TYPE0_VALUE1`` mishandled owned references,
+   qualified type names, and null traceback pointers, risking reference
+   errors during exception creation. Ownership and error clearing are
+   now correct, and ``Nuitka_Err_NormalizeException`` accepts a null
+   traceback output pointer.
+
+-  **Python 2:** Fix, the ``builtins`` hard import helper was emitted
+   for Python 2, which has ``__builtin__`` instead, and the registry
+   used the name ``builtin``. The helper is now guarded for Python 3 and
+   registered as ``builtins``.
+
+-  **Python 2.6:** Fix, ``sysconfig`` was registered as a hard import on
+   Python 2.6, where the module does not exist, causing its helper to
+   fail. Its registration and C helper now start at Python 2.7.
+
+-  **Python 2.6:** Fix, the ``importlib`` hard import helper was emitted
+   on Python 2.6, where ``importlib`` is not available. Registration and
+   the helper now require Python 2.7 or later.
+
+-  **Python 3.11/3.12:** Fix, ``BaseExceptionGroup.split`` and
+   ``subgroup`` rejected Nuitka compiled functions as predicates,
+   because CPython checks for plain Python functions. Both methods are
+   now patched on Python 3.11 and 3.12 to support compiled functions for
+   functions, closures, methods, and callables while preserving error
+   messages and subclass behavior.
+
+-  **Python 3.12/3.13:** Fix, type parameter variables were evaluated in
+   the wrong scope for functions, aliases, generators, coroutines, and
+   nested classes, and their identities could differ between
+   annotations, ``__type_params__``, and default values. Type parameter
+   definitions now evaluate in the enclosing scope and keep stable
+   identities across all uses.
+
+-  **Python 3.14+:** Fix, ``NotImplemented`` was treated as having a
+   constant truth value on Python 3.14, where truth-testing it raises
+   ``TypeError``. A dedicated reference node is now used for Python 3.14
+   and later, and constant attribute truth folding avoids folding values
+   without a truth value.
+
+-  **Python 3.14+:** Fix, the ``ctypes._layout`` implicit import was
+   applied on all Python versions, although the module only exists on
+   Python 3.14 and later. The rule is now limited to Python 3.14 and
+   higher.
+
+-  **Python 3.15:** Fix, the new top-level ``profiling`` standard
+   library package was included automatically in standalone builds even
+   when unused. It is now excluded from standard library auto-inclusion.
+
+-  **Standalone:** Fix, platform-specific standard library support
+   modules were auto-included on unrelated platforms, such as
+   ``_osx_support`` on Linux or ``_android_support`` on desktop systems.
+   They are now excluded unless targeting macOS/iOS, Android, or AIX as
+   appropriate.
+
+-  **Standalone:** Excluded the ``trace``, ``sysconfig``,
+   ``_aix_support``, and ``_osx_support`` standard library modules from
+   automatic inclusion, since they are only needed when explicitly used.
+
+-  **Standalone:** Excluded the optional ``_datetime`` accelerator from
+   standard library auto-inclusion, like ``_bisect`` and ``_heapq``,
+   since ``datetime`` imports it when needed.
+
+-  **Standalone:** Fix, ``patchelf`` 0.18.0 is known to corrupt some
+   small ELF shared libraries and is now rejected for standalone RPATH
+   changes. Nuitka tries an alternative or downloaded ``patchelf``, and
+   warns when it must fall back to the system binary.
+
+-  **Plugins:** Fix, plugin callback priority sorting only sorted a
+   fixed list of known callback lists after activation, so newly added
+   callback types could miss ordering, and comparing plugin callbacks
+   did not unwrap ``__func__``. Plugins and callbacks are now inserted
+   directly at their priority positions, and bound callback functions
+   compare correctly.
+
+-  **Windows:** Fix, temporary path ``{RANDOM}`` values only mixed
+   performance-counter and address values and now use ``RtlGenRandom``
+   where available before falling back, with the MSVC build linking the
+   required library.
+
+-  **Windows:** Fix, environment restoration with Python 2 stored
+   Unicode values in ``os.environ``, which ``subprocess`` rejects, and
+   ``nt.putenv`` could overwrite the restored wide environment. Saved
+   values are now converted to the ANSI code page for ``os.environ`` and
+   the wide environment is restored after setting it, with removal
+   happening before unsetting.
+
+-  **Windows:** Fix, PE header checksums were left stale after adding
+   manifest, icon, and version resources, or after appending a onefile
+   payload, where the overlay invalidates the checksum and cannot be
+   mapped for multi-GB files on 32-bit Windows. Checksums are now
+   recalculated after resource changes and cleared after onefile payload
+   appending.
+
+-  **macOS:** Fix, code signing a large standalone program could fail
+   when the list of files exceeded the command line length limit, e.g.
+   for ``torch`` builds. ``codesign`` is now invoked in batches that fit
+   the command line while preserving file order.
+
+-  **Compatibility:** Fix, Unicode equality and inequality helpers read
+   ``PyUnicode_GET_LENGTH`` and the string kind before ensuring legacy
+   strings were ready on Python below 3.12, violating the PEP 393 API
+   contract. Both operands are now readied first, with assertions
+   replacing the previous readiness checks.
+
+-  **Compatibility:** Fix, ``from`` imports were not fully compatible
+   with CPython: a missing attribute could import an unrelated sibling
+   module, circular imports were not resolved through ``sys.modules``,
+   and ``ImportError`` lacked ``name``, ``path``, and ``name_from``
+   attributes on Python 3.7 and later. Missing sibling imports are no
+   longer attempted, ``sys.modules`` is only consulted for the circular
+   import case, not-found fromlist imports are no longer dropped, and
+   missing ``sys.modules`` entries are treated as not found while
+   ``None`` entries remain blocked.
+
+-  **Compatibility:** Fix, ``int()`` with an explicit base on ``bytes``
+   and ``bytearray`` values bypassed CPython's fallback when
+   ``PyLong_FromString`` rejected whitespace, underscores, or subclass
+   inputs. It now calls ``int()`` itself on fallback so error handling
+   and accepted syntax match CPython.
+
+-  **Module:** Fix, internal module loading and ``find_spec`` mishandled
+   loader state: loader objects were shared so ``load_module`` and
+   ``is_package`` could resolve the wrong entry, reloading internal
+   modules lacked lock and state checks, and failed imports could remove
+   them from ``sys.modules``. Loader objects are now per entry, internal
+   module reloads are guarded, failed imports preserve state, relative
+   names in ``find_spec`` resolve against the package, and the loader
+   exposes its module root leaf.
+
+-  **NoGIL:** Fix, free-threaded Python builds running with the GIL
+   enabled at runtime were still treated as no-GIL in several builtin
+   and dictionary paths. A new ``isFreeThreadedPython`` distinction and
+   ``_NUITKA_GIL_PROTECTED`` flag now choose GIL-protected
+   implementations based on the actual runtime GIL setting, also for
+   adapted Python header caching.
+
+-  **NoGIL:** Fix, the ``sys._getframemodulename`` replacement returned
+   a borrowed module name reference from the frame globals without
+   taking a new reference, which is unsafe on free-threaded builds. It
+   now uses a lookup returning a new reference.
+
+-  **NoGIL:** Fix, module variable and builtin reference code assumed a
+   free-threaded build always ran without the GIL, and module variable
+   accessors could use borrowed values unsafely when the runtime GIL was
+   enabled. A new ``hasGuaranteedRuntimeGil`` check now controls
+   borrowed references and cleanup behavior for free-threaded builds
+   with the GIL enabled.
+
+-  **NoGIL:** Fix, free-threaded builds running with the GIL enabled did
+   not pass the configured runtime GIL setting to ``PyConfig``, and
+   ``PYTHON_GIL`` could interfere during initialization outside
+   standalone mode. The configuration is now propagated, with
+   ``PYTHON_GIL`` temporarily unset and restored around initialization
+   for non-standalone builds.
+
+-  **Onefile:** Fix, POSIX temporary directory creation only checked
+   whether a path existed, so an attacker-controlled directory or
+   symlink could be reused. Existing temporary directories must now be
+   real directories owned by the current user with ``0700`` permissions,
+   and recursive directory creation failures propagate to the normal
+   temp-file error instead of continuing.
+
+-  **Onefile:** Fix, the Windows onefile bootstrap parent process could
+   load system DLLs such as ``profapi.dll`` from the wrong directory
+   when shell or splash-screen APIs delay-loaded them. Its DLL search
+   order is now restricted to system DLLs before those APIs are used.
+
+-  **Onefile:** Compressor startup and failure diagnostics were
+   improved: a missing compressor file is detected before invocation
+   with a hint that Nuitka may have changed during compilation, and
+   ``OSError`` or non-zero exits now report actionable error messages
+   instead of tracebacks.
+
+-  **PGO:** Fix, PGO with MSVC and ClangCL requires LTO, but automatic
+   LTO could be disabled for large module counts and ``--pgo-c`` with
+   ``--lto=no`` was not rejected. LTO now stays enabled for MSVC PGO,
+   and combining ``--pgo-c`` with disabled LTO or an unsuitable 32-bit
+   ClangCL host gives an actionable error.
+
+-  **PGO:** Fix, serializing global values for Python PGO leaked the
+   module and qualname references and left an error state when a string
+   ID lookup failed. The references are now released and the error state
+   cleared immediately on either failure.
+
+-  **Scons:** Fix, file prefix mapping used ``--file-prefix-map=``,
+   which Clang rejects and ``ccache`` does not recognize for
+   cross-directory cache hits, and was skipped for a ``.`` source
+   directory or mismatched path forms. It now uses
+   ``-ffile-prefix-map=``, maps absolute and normalized paths as needed,
+   handles MSVC ``/pathmap:``, requires Apple Clang 12, and normalizes
+   clcache prefix-map arguments.
+
+-  **Scons:** ClangCL builds now pass ``-fwrapv`` through ``/clang:``,
+   matching the signed integer overflow wrapping semantics of GCC,
+   Clang, and Zig.
+
+-  **Scons:** Fix, Zig builds used the ``ccache`` setup and could place
+   cached object files incorrectly. Zig now uses dedicated local and
+   global cache directories via ``NUITKA_CACHE_DIR_ZIG`` instead, with
+   its cache paths excluded from dependency cache keys.
+
+-  **Watch:** Fix, Nuitka-Watch could select a Python installation
+   without ``pipenv``, especially under Anaconda, and failed later. It
+   now always requires ``pipenv`` for watched Python installations and
+   reports an actionable error telling how to install it or adjust
+   ``PATH`` when none is found.
+
+-  **Zig:** Fix, Zig builds defaulted to the native CPU model, making
+   binaries require host CPU features. They now default to ``baseline``
+   and pass the target architecture to the link step; GCC and Clang
+   style ``-march`` names are normalized for Zig, and the Zig package on
+   macOS was updated to 0.17.1.
+
 Package Support
 ===============
 
@@ -172,15 +457,180 @@ Package Support
    ``pyexcel_io.readers``, ``pyexcel_io.writers``, and
    ``pyexcel_io.database`` for ``pyexcel_io``. (Added in 4.4.2 already.)
 
+-  **Standalone:** Added missing implicit imports for
+   ``deepspeed.ops.op_builder.*``, which ``deepspeed`` discovers at
+   runtime with ``pkgutil.iter_modules``.
+
+-  **Standalone:** Added ``keyrings.alt.*`` to the implicit imports of
+   ``keyring`` and added a package entry for ``keyrings.alt`` with its
+   metadata and backends.
+
+-  **Standalone:** Added ``lib/lib_lightgbm*`` DLLs alongside
+   ``bin/lib_lightgbm*`` for the ``lightgbm`` package, so both library
+   layouts are included.
+
+-  **Qt:** Avoided including unused Qt QML data files when a QML
+   module's ``prefer`` points into embedded resources and its plugin DLL
+   already provides the QML, JavaScript, and asset files, while keeping
+   ``qmldir``; designer assets and Qt Creator metadata such as
+   ``qmltypes``, ``metainfo``, and Markdown files are also skipped.
+
 New Features
 ============
 
--  None yet.
+-  **Windows:** Added support for POSIX Windows Python flavors,
+   including Cygwin and MSYS2 POSIX. Nuitka now detects them and parses
+   the Windows version, uses a ``PosixWindows`` target with POSIX path
+   and ``/dev/shm`` and ``/tmp`` mount handling, and adjusts
+   SCons/cyglink handling for standalone builds with PE/COFF extension
+   modules. Unsupported ``--run`` and onefile usage are rejected.
+
+-  **DLL Mode:** Reworked ``--mode=dll`` shared library builds to
+   produce a standalone distribution folder and host binding files
+   selected by ``--dll-header-language``, with C as default, Rust, or
+   none. The library exports ``run_code(argc, argv, dll_filename,
+   fork_only)`` for native hosts without CPython headers, supports host
+   threads and multiprocessing via ``fork_only``, and exposes
+   ``__compiled__.dll`` and ``__compiled__.dll_filename``.
+
+-  **Plugins:** Package configuration ``when`` expressions now expose
+   the platform identifiers ``posix``, ``bsd``, ``freebsd``,
+   ``openbsd``, ``netbsd``, ``aix``, and ``sunos``.
+
+-  **Plugins:** Added the ``decideBytecodeLineNumbers`` and
+   ``decideBytecodeColumnNumbers`` plugin hooks to keep or normalize
+   line numbers and omit PEP 657 column spans when demoting modules to
+   bytecode. Standard library modules now have line numbers normalized
+   and column spans omitted outside full compatibility mode.
+
+-  **Windows:** Added ``--cf-protection`` support for MSVC and ClangCL,
+   mapping ``branch`` and ``full`` to Control Flow Guard and ``return``
+   and ``full`` to CET Shadow Stack. Zig builds for Windows x86
+   architectures also enable the requested protection, and the UPX
+   plugin rejects the combination.
+
+-  **Plugins:** Added the ``onFrozenModuleAst`` hook, which lets plugins
+   inspect or modify the parsed AST of modules demoted to bytecode after
+   the built-in normalizations, with the module name, source filename,
+   and package flag available.
+
+-  **Container:** Added support for PyPA ``manylinux`` and ``musllinux``
+   containers, mapping container Python versions to their
+   ``/opt/python/cpX.Y...`` interpreter layout including free-threaded
+   ``t`` ABIs, with container family specific version validation.
 
 Optimization
 ============
 
--  None yet.
+-  **Optimization:** Added specialized Unicode implementations for
+   ``>=``, ``>``, ``<=``, and ``<`` comparisons, comparing PEP 393 code
+   points directly in C instead of calling ``PyUnicode_RichCompare``,
+   with generic ``RICH_COMPARE`` dispatch helpers for specialized result
+   types.
+
+-  **Optimization:** String conversion for frame debug output, error
+   messages, and Python PGO serialization now uses
+   ``BUILTIN_STR_OR_UNICODE1`` instead of ``PyObject_Str``, and
+   ``BUILTIN_UNICODE1`` releases its result when ``PyUnicode_READY``
+   fails.
+
+-  **Optimization:** Permanent dictionaries for constants and the deep
+   copy dispatch now use untracked empty dictionaries via
+   ``MAKE_DICT_EMPTY_UNTRACKED``, and module variable accessor caching
+   uses the GIL protection flag.
+
+-  **Optimization:** Resolved and unresolved binary filename and
+   directory paths are now cached for wide-character and host-encoded
+   variants, reusing the other variant when resolution does not change
+   the path and avoiding repeated short-path resolution.
+
+-  **PySide6:** Improved standalone handling by disabling Qt logging
+   unless Qt plugin debugging is enabled, avoiding Shiboken's
+   ``files.dir`` probing and repeated ``inspect.getsource`` calls for
+   compiled modules, and running the plugin test in isolated mode.
+
+-  **Optimization:** Added ``Nuitka_PyUnicode_FromObject``,
+   ``Nuitka_Unicode_FindChar``, and ``Nuitka_Unicode_Substring``, which
+   ready legacy strings and copy directly from PEP 393 representations;
+   import name resolution, directory name stripping, and Python 2
+   Windows extension module normalization now use them.
+
+-  **Optimization:** Added hard import detection for ``os.fspath`` on
+   Python 3.6 and later, eliminating calls with exact ``str`` or
+   ``bytes`` arguments at compile time, with an ``OS_FSPATH`` helper
+   matching ``PyOS_FSPath`` errors including Python 3.13 ``__fspath__ =
+   None`` handling.
+
+-  **Optimization:** Locals dictionary escaping now marks only local
+   variables of the scope whose dictionary escaped, instead of every
+   active local variable of enclosing scopes, and name usage collection
+   iterates the same scoped variables instead of scanning all active
+   variables.
+
+-  **Optimization:** Restored lowering of built-in module imports to
+   direct module references by detecting built-in modules by module kind
+   again, while preserving import argument side effects and routing
+   import code generation through the helper API.
+
+-  **Optimization:** Module lookup now checks the internal module flag
+   before comparing loader entry names, skipping comparisons for entries
+   that cannot match.
+
+-  **Optimization:** Added ``importlib.util`` as a hard import and
+   specialized ``importlib.util.find_spec`` calls for compiled modules
+   through ``Nuitka_FindSpec``, using loader entries for module specs,
+   supporting relative names and internal modules, and falling back to
+   ``importlib.util.find_spec`` otherwise.
+
+-  **Scons:** Added Windows loader hardening flags for dependent load
+   paths, NX compatibility, dynamic base, high-entropy VA, and
+   terminal-server awareness, and enabled clang-cl ThinLTO, dead-code
+   elimination, reproducible timestamps, and version-aware
+   import-library handling for MSVC and MinGW.
+
+-  **Optimization:** Temporary build targets now use a sanitized ASCII
+   result stem when safe, so PE export-directory DLL names and PDB
+   references match the final binary name instead of embedding
+   ``_nuitka_temp``, falling back for reserved or non-ASCII names.
+
+-  **Scons:** ELF builds now use function and data sections, RELRO,
+   immediate binding, and section garbage collection, with
+   ``-fno-ident``, ``-fno-semantic-interposition``, and ``-fno-plt``
+   where supported; MSVC and ClangCL compile reproducibly with
+   ``/Brepro``, debug builds enable ``_FORTIFY_SOURCE``, macOS dead
+   stripping is enabled, full CF protection enables Control Flow Guard
+   exception handling, and ELF build IDs are dropped.
+
+-  **Python 3.7+:** Added ``ctypes._aix`` as a hard import with matching
+   helper guards for Python 3.7 and later.
+
+-  **Packages:** Removed the anti-bloat rules that avoided the optional
+   built-in accelerators of ``bisect``, ``datetime``, and ``heapq``,
+   since the performance loss was not worth the size savings.
+
+-  **Scons:** Linux Clang builds now detect a usable ``ld.lld`` or
+   ``LLVMgold.so`` linker before automatic LTO, using ThinLTO with
+   ``--ld-path`` and ``-flto-jobs`` and disabling LTO for old Clang or
+   missing compatible linkers.
+
+-  **Optimization:** The Linux and macOS Python build scripts now
+   compile release Python with ``-fno-asynchronous-unwind-tables`` and
+   ``-fno-unwind-tables``, while debug builds keep frame pointers and
+   unwind tables for reliable C backtraces.
+
+-  **Optimization:** Stripped GCC, Clang, and Zig builds now compile
+   without unwind tables and discard residual ``.eh_frame`` and
+   ``.comment`` sections through a linker script for GNU ld.bfd and LLD,
+   skipping it when custom linker overrides or linker scripts are used.
+   Mach-O ``__eh_frame`` and ``__unwind_info`` sections are removed with
+   ``llvm-objcopy`` during post-processing, including the onefile
+   bootstrap, with a warning when it is unavailable.
+
+-  **Imports:** Added opt-in lazy imports via the new ``lazy-imports``
+   package configuration section, schema, and YAML validation. Matching
+   unconditional top-level imports in compiled modules are deferred
+   until first use, with support for aliases, from-imports, relative
+   imports, builtin shadowing, and excluded imports.
 
 Anti-Bloat
 ==========
@@ -201,6 +651,38 @@ Anti-Bloat
    into integers, and avoided auto-following the implementations of
    other platforms, e.g. ``psutil._pswindows`` on Linux, so standalone
    builds only include the matching backend. (Fixed in 4.4.1 already.)
+
+-  **Anti-Bloat:** Fixed ``no-auto-follow`` rule precedence so user
+   configuration overrides standard configuration, then the most
+   specific target namespace wins, then the most specific using module
+   namespace, with ``allow`` overriding only lower precedence rules;
+   earlier matching entries no longer always win.
+
+-  **Dask:** Fixed the ``dask-ml`` distribution name lookups and
+   ``dask_ml._compat`` replacement, restricted the ``fsspec`` and
+   ``joblib`` Dask replacements to builds with ``use_dask`` and an
+   available ``distributed`` module while avoiding Python 3-only ``raise
+   ... from None`` syntax, and moved pyarrow implicit imports from
+   ``dask.dataframe`` to the ``pyarrow`` modules that need them.
+
+-  **Packages:** Avoided auto-following the optional remote filesystem
+   backends of ``pyarrow.fs`` (``pyarrow._azurefs``, ``pyarrow._gcsfs``,
+   ``pyarrow._hdfs``, and ``pyarrow._s3fs``), with messages explaining
+   how to include them explicitly.
+
+-  **Packages:** Fixed the ``scipy`` ``suppress_warnings`` replacements
+   to use ``contextlib.contextmanager`` instead of the nonexistent
+   ``contextmanager`` module, updating configuration checksums.
+
+-  **Packages:** Updated the docscrape anti-bloat rules for ``pyarrow``,
+   ``scipy``, ``seaborn``, and ``sklearn``, removing the obsolete MSVC
+   workaround replacement, allowing ``pydoc`` usage for ``scipy`` and
+   ``seaborn``, and adding the ``sklearn.externals._numpydoc.docscrape``
+   rule.
+
+-  **Packages:** Extended the ``xgboost`` cleanup workaround to also
+   disable ``_LIB.XGDMatrixFree`` calls like the existing booster
+   cleanup handling.
 
 Organizational
 ==============
@@ -246,10 +728,71 @@ Organizational
    Python through ``PATH`` or the VS Code alias file like the other tool
    launchers. (Added in 4.4.2 already.)
 
+-  **UI:** The version output now reports ``GIL: yes (free-threaded
+   build)`` when a free-threaded Python runs with the GIL enabled
+   instead of plain ``yes``.
+
+-  **Quality:** The ``clangd`` checker now ignores ``tests/dll`` host
+   sources, which include headers generated at test time by
+   ``--mode=dll``.
+
+-  **Quality:** Added ``UP025`` to the ignored ``ruff`` checks.
+
+-  **Docs:** Documented the Nuitka Unicode, ``os.fspath``, immortal
+   reference, string conversion, and specialized rich comparison helpers
+   in the Developer Manual as replacements for the corresponding CPython
+   APIs, including caveats for ``PyUnicode_GET_LENGTH`` readiness and
+   the new search and substring helpers.
+
+-  **Project:** Added compiler invariants and coding standards to the
+   agent rules, covering OOM and ``MemoryError`` modeling, exception
+   alignment, borrowed values, C runtime contracts, node design, return
+   conventions, optional values, filesystem helpers, templates, and
+   staging hygiene.
+
+-  **Quality:** Fixed the stdio auto-formatter integration to normalize
+   paths, redirect formatter output to stderr, and flush formatted
+   output, while guarding a missing Biome binary, escaping package names
+   in relative import cleanup, reusing updated code for the second
+   substitution, and correcting ``.dist`` path detection and Zed ignore
+   and file type configuration.
+
+-  **Quality:** Improved editor configuration: Zed now recognizes
+   ``Containerfile``, ``*.scons``, and syntax test sources, formats JSON
+   and JSONC, disables Ruff import organization, and configures clangd
+   header insertion; inline copies are skipped during indexing, YAML
+   package configuration matching and limits were expanded in VS Code
+   and Zed, and Zed tasks and a cross-platform tool wrapper were added.
+
+-  **Quality:** Fixed copyright attribution paths for moved and removed
+   files, corrected the doubled slash for ``OptionsNannyPlugin.py``,
+   added ``nuitka-vmprotect-keygen`` to the plain files list, and
+   applied the resulting headers to the affected files.
+
+-  **Quality:** Removed the unused ``--not-installed-is-no-error``
+   option and version check from the ``pyright`` checker, since no
+   caller used it.
+
+-  **Release:** Fixed Scons inline copy selection for packaging so
+   ``scons-4.3.0`` is only included for Windows Python versions before
+   3.7, while Python 3.7 and later and all other installs include
+   ``scons-4.10.1``.
+
 Tests
 =====
 
--  None yet.
+-  Added C host examples and tests for ``--mode=dll`` covering basic
+   loading, bundled data files, host threads, and ``multiprocessing``,
+   registered the DLL test suite with a ``--skip-dll-tests`` option, and
+   extended the standalone attribute checks for ``__compiled__.dll`` and
+   ``__compiled__.dll_filename``.
+
+-  Fixed test requirement lookup for directories to consider
+   ``__main__.py``, the main program, or ``__init__.py``, detected
+   ``--mode=package`` and ``--mode=module`` in both test arguments and
+   project options, and initialized the PDB filename in module mode; the
+   CPython comparison now merges ``NUITKA_EXTRA_OPTIONS`` and adapts
+   distutils test ``pyproject.toml`` files.
 
 Cleanups
 ========
@@ -259,6 +802,64 @@ Cleanups
    now counts wide characters as the API expects, with no behavior
    change since timestamp strings fit the buffer either way. (Fixed in
    4.4.2 already.)
+
+-  Removed the dead generic module value lookup and the unused module
+   dictionary value access code.
+
+-  Consolidated the standard library removal helpers into
+   ``_removeIfPresent`` and limited the multiprocessing removal to
+   Win32.
+
+-  Regenerated the specialized node mixins and expression bases for the
+   updated hard import call node naming and removed stale aliases for
+   replaced importlib metadata nodes.
+
+-  **Windows:** Noted that the ``FormatMessage`` error message buffer is
+   intentionally left for process exit, since it is only used right
+   before exiting.
+
+-  Stopped generating redundant aliases for inherited child mixins and
+   hard import call bases, reducing generated node code.
+
+-  Removed the always-zero import level from ``ExpressionImportName``
+   nodes, simplifying them and removing dead C code.
+
+-  **Scons:** Moved the Python include path, adapted header directory,
+   link libraries, and full names indication onto the SCons environment.
+
+-  Restructured node mixin generation to classify node classes by base
+   classes rather than kind strings, generate child mixins for abstract
+   node classes too, and have concrete classes use node-specific mixin
+   aliases.
+
+-  Removed duplicate standard library exclusions for ``ensurepip``,
+   ``select``, and ``Tkinter`` and dead Tkinter-first import detection
+   ordering.
+
+-  Moved standard library rules for ``ctypes``, ``curses``, ``idlelib``,
+   and ``multiprocessing.util`` to the standard library configurations,
+   and the ``wsgiref.simple_server`` and ``urllib.request`` rules to the
+   Python 3 standard library configuration.
+
+-  Used bounded ``vsnprintf`` with explicit termination for
+   ``PRINT_FORMAT``, replaced ``PyOS_snprintf`` with ``snprintf``, and
+   asserted ``const_str_empty`` initialization in
+   ``Nuitka_Unicode_New``.
+
+-  Added ``getBoolTypeName()`` to select ``nuitka_bool`` when truth
+   checks can raise and ``bool`` otherwise, and used it for ``bool()``,
+   ``not``, and condition temporaries while simplifying conditional
+   truth prediction.
+
+-  Removed the unused ``cStringIO`` hard import entry and the unused
+   ``makeTypingModuleTrust`` helper with its imports.
+
+-  Reworked helper-based C-API call code generation around ``CArg``,
+   ``ConstantArg``, ``TupleArg``, and ``OptionalArg`` descriptors,
+   centralizing argument evaluation, borrowed value promotion, and error
+   exits; expression nodes now provide ``mayRaiseExceptionOperation``,
+   version-specific ``compile`` and type parameter nodes were split, and
+   several manual code paths were corrected.
 
 Summary
 =======
