@@ -11,7 +11,7 @@ This document outlines the changes for the upcoming **Nuitka**
 includes details on hot-fixes applied to the current stable release,
 |NUITKA_VERSION|.
 
-It currently covers changes up to version **4.5rc3**.
+It currently covers changes up to version **4.5rc4**.
 
 **************************************************
  **Nuitka** Release |NUITKA_VERSION_NEXT| (Draft)
@@ -222,10 +222,47 @@ Bug Fixes
    now correct, and ``Nuitka_Err_NormalizeException`` accepts a null
    traceback output pointer.
 
+-  Fix, zero-argument ``super()`` and ``eval()`` in list, set, dict, and
+   generator contractions did not evaluate in the enclosing scope.
+   Contractions now evaluate the outermost iterable in an enclosing
+   outline body, builtin extractors receive the trace collection, and
+   closure and frame handling were adjusted so ``super()``, ``eval()``,
+   and free variables resolve like CPython.
+
+-  Fix, class namespace lookups with fallback traced the class mapping
+   and fallback in one pass, so value state could be lost, and locals
+   dictionary variables were tracked as closure users, losing their raw
+   object C type during cloning. Mapping and fallback are now traced in
+   separate branches, locals dictionary variables stay out of closure
+   user tracking, and locals dictionary access is modeled by its shape
+   instead of always allowing an exception.
+
+-  Fix, loops that used ``continue`` could skip the thread switch and
+   signal check at the end of the loop body for a long time. The
+   ``CONSIDER_THREADING`` check now runs at the loop start before the
+   body, covering loops that never complete an iteration.
+
+-  Fix, the callable and earlier arguments of direct calls could be
+   released while later argument expressions were evaluated or during
+   the call itself, when those expressions cleared the last reference.
+   The callable and evaluated arguments are now promoted before later
+   expressions, and the callable is promoted across the call.
+
+-  Fix, size arithmetic for large list, tuple, dictionary, string, and
+   in-place operations could overflow before allocation, producing
+   incorrect sizes or memory corruption. Overflow checks now run before
+   allocation and raise ``MemoryError`` or ``OverflowError`` like
+   CPython.
+
 -  **Python 2:** Fix, the ``builtins`` hard import helper was emitted
    for Python 2, which has ``__builtin__`` instead, and the registry
    used the name ``builtin``. The helper is now guarded for Python 3 and
    registered as ``builtins``.
+
+-  **Python 2:** Fix, ``range()`` with a size beyond ``int`` used 32-bit
+   loop counters and wrote into list allocation results without checking
+   for ``NULL``. Loop counters now use ``Py_ssize_t`` or ``long`` as
+   needed, and list allocation failures propagate instead.
 
 -  **Python 2.6:** Fix, ``sysconfig`` was registered as a hard import on
    Python 2.6, where the module does not exist, causing its helper to
@@ -249,6 +286,32 @@ Bug Fixes
    definitions now evaluate in the enclosing scope and keep stable
    identities across all uses.
 
+-  **Python 3.12/3.13:** Fix, type parameter variables were not resolved
+   in the correct class, function, and annotation scopes, including
+   nested aliases, defaults, and class keyword arguments, and
+   ``__type_params__`` was assigned too late in class creation. Type
+   parameter scopes now resolve names through the enclosing class
+   namespace, annotation source locations are normalized and stripped of
+   PEP 657 column spans, and unbound closure errors use code object free
+   variable names.
+
+-  **Python 3.12/3.13:** Fix, private-name mangling in generic class
+   headers did not match CPython 3.12.0 through 3.12.3, and tuple bounds
+   were treated as constraints when CPython's AST optimizer folded them
+   to a constant. Mangling now follows gh-119311 for those patch
+   versions, constant tuple bounds use CPython's optimizer including its
+   size limits and failing operations, and ``type_param_mangling`` is
+   preserved through tree XML round-trips.
+
+-  **Python 3.12+:** Fix, deferred annotation scopes matched enclosing
+   class bodies without traversing an annotation scope, and
+   type-parameter scopes did not retain their owner name for nested code
+   qualnames. Annotation scopes now use the correct class namespace
+   boundary, the hidden ``.format`` parameter is positional-only and
+   reused annotate helper code matches differing defaults, and local
+   outlined variables are not treated as closure cells in Python-source
+   functions.
+
 -  **Python 3.14+:** Fix, ``NotImplemented`` was treated as having a
    constant truth value on Python 3.14, where truth-testing it raises
    ``TypeError``. A dedicated reference node is now used for Python 3.14
@@ -260,9 +323,33 @@ Bug Fixes
    Python 3.14 and later. The rule is now limited to Python 3.14 and
    higher.
 
+-  **Python 3.14:** Fix, ``annotationlib.Format.FORWARDREF`` and
+   ``Format.STRING`` did not evaluate correctly in compiled annotation
+   and ``evaluate_*`` functions, and the hidden ``.format`` argument
+   could collide with generated source names. FORWARDREF is now
+   evaluated directly, STRING results from ``evaluate_*`` functions are
+   converted through ``annotationlib.type_repr``, and the hidden
+   ``.format`` parameter is kept positional-only and visible for
+   introspection.
+
+-  **Python 3.14:** Fix, C-backed ``__annotate__`` functions returned
+   stored annotations unchanged for ``Format.STRING``, and compiled
+   annotation functions on Python 3.14.0 were re-executed because
+   ``annotationlib`` there lacks the fake-globals probe. STRING results
+   are now converted through ``annotationlib.annotations_to_string`` for
+   annotation functions, including C-backed functions and modules
+   compiled on newer patch releases loaded on 3.14.0.
+
 -  **Python 3.15:** Fix, the new top-level ``profiling`` standard
    library package was included automatically in standalone builds even
    when unused. It is now excluded from standard library auto-inclusion.
+
+-  **Python 3.15:** Fix, generator expressions evaluated the outermost
+   iterable before creating the generator object and passed its iterator
+   as ``.0``, while CPython 3.15 passes the iterable as ``.0`` and
+   creates the iterator inside the generator. The outermost iterable is
+   now passed as ``.0`` for every generator expression and iterator
+   creation happens in the generator body.
 
 -  **Standalone:** Fix, platform-specific standard library support
    modules were auto-included on unrelated platforms, such as
@@ -309,6 +396,14 @@ Bug Fixes
    recalculated after resource changes and cleared after onefile payload
    appending.
 
+-  **Windows:** Fix, crash and debug CRT dialog boxes could block
+   unattended runs, especially in GUI or redirected builds. Error mode
+   and CRT report settings are now configured when stderr is not a TTY
+   or ``NUITKA_NO_CRASH_DIALOGS`` requests it, unless a debugger is
+   attached or the variable is ``0``; suppression also covers the
+   onefile bootstrap and test runners, with CRT report files refreshed
+   after console redirection.
+
 -  **macOS:** Fix, code signing a large standalone program could fail
    when the list of files exceeded the command line length limit, e.g.
    for ``torch`` builds. ``codesign`` is now invoked in batches that fit
@@ -336,6 +431,63 @@ Bug Fixes
    inputs. It now calls ``int()`` itself on fallback so error handling
    and accepted syntax match CPython.
 
+-  **Compatibility:** Fix, internal module reloads did not preserve
+   ``sys.modules`` entries made by the module itself, and another thread
+   could reuse or unpublish loader state it did not own. Saved entries
+   now track the owning interpreter and module identity, are restored
+   only when ``sys.modules`` still refers to the loaded module, and
+   internal and extension reloads preserve replacements made during
+   execution.
+
+-  **Compatibility:** Fix, zero-argument ``super()`` in contraction
+   scopes checked the ``__class__`` cell before resolving the object
+   argument, so deleted first arguments, lambdas, and type-parameter
+   scopes raised different errors than CPython. The object argument is
+   now resolved first, matching CPython's error order and messages.
+
+-  **Compatibility:** Fix, some ``ImportError`` and
+   ``ModuleNotFoundError`` errors lacked CPython's ``name``, ``path``,
+   and ``name_from`` attributes, and halted imports with a ``None``
+   entry in ``sys.modules`` were not reported as halted. Failed imports
+   now build their exceptions through shared ``RAISE_IMPORT_ERROR*``
+   helpers, report ``import of ... halted; None in sys.modules``, and
+   handle extension suffixes and module paths reference-safely.
+
+-  **Compatibility:** Fix, the Python 2 fallback for
+   ``time.process_time`` used wall-clock time on all platforms, so
+   timers and profiling measured wall time instead of CPU time.
+   Non-Windows Python 2 now uses ``time.clock``, while Windows keeps
+   wall-clock time because ``time.clock`` is not process CPU time there.
+
+-  **Compatibility:** Fix, cached allocators were not initialized on
+   Python 3.5, and dictionary, list, string, and dialog allocations
+   bypassed the Nuitka allocator helpers. ``initNuitkaAllocators`` now
+   runs on Python 3.5 too, those allocations use ``NuitkaMem_*`` and
+   ``NuitkaObject_*``, and ``Nuitka_Unicode_AsWideCharString`` handles
+   PEP 393 data and embedded NULs using ``NuitkaMem_Malloc``.
+
+-  **Compatibility:** Fix, generated Python source for constants used
+   built-in names directly, so shadowed builtins such as ``float``,
+   ``complex``, ``bytearray``, ``slice``, ``set``, ``frozenset``,
+   ``frozendict``, and ``range`` produced wrong values. Constant source
+   now references the function's real builtins, and unsupported
+   sequence, dictionary, or positional unpack forms fail loudly instead
+   of generating invalid source.
+
+-  **Compatibility:** Fix, ``NuitkaMem_Calloc`` called ``PyMem_Calloc``
+   unconditionally, but that API only exists from Python 3.5. Older
+   Python versions now get a zero-filling fallback using
+   ``NuitkaMem_Malloc`` with a multiplication overflow check.
+
+-  **Compatibility:** Fix, scanning package paths for installed
+   extension modules mixed package and module candidates, ignored
+   extension suffix priority, and did not mark installed extension
+   modules as packages. Package ``__init__`` candidates and module
+   candidates are now matched separately by suffix priority, installed
+   extension modules are registered with the correct package attributes
+   and paths, and saved internal module entries include their module
+   pointer so fallback matching cannot select an unrelated module.
+
 -  **Module:** Fix, internal module loading and ``find_spec`` mishandled
    loader state: loader objects were shared so ``load_module`` and
    ``is_package`` could resolve the wrong entry, reloading internal
@@ -344,6 +496,14 @@ Bug Fixes
    module reloads are guarded, failed imports preserve state, relative
    names in ``find_spec`` resolve against the package, and the loader
    exposes its module root leaf.
+
+-  **Module:** Fix, extension and internal module loading state was
+   inconsistent during reentrant single-phase initialization, and
+   multi-phase extension modules were not published in ``sys.modules``
+   before execution. Extension module state now stays consistent on
+   reentrant loads, the real module is published before multi-phase
+   execution, and internal modules are tracked in a saved
+   ``sys.modules`` mapping and restored correctly when unloading.
 
 -  **NoGIL:** Fix, free-threaded Python builds running with the GIL
    enabled at runtime were still treated as no-GIL in several builtin
@@ -400,6 +560,14 @@ Bug Fixes
    ID lookup failed. The references are now released and the error state
    cleared immediately on either failure.
 
+-  **Profiling:** Fix, Linux hardware perf counters used incorrect
+   ``exclude_kernel`` and ``exclude_hv`` bit positions and did not apply
+   group ioctls when resetting, starting, or stopping instruction and
+   cycle counters. Counter descriptors are now marked close-on-exec and
+   closed idempotently on setup or read failures, reads retry on
+   ``EINTR``, CPU counters are omitted from diffable reports, and
+   ``cProfile`` profiling disables the profiler in a ``finally`` block.
+
 -  **Scons:** Fix, file prefix mapping used ``--file-prefix-map=``,
    which Clang rejects and ``ccache`` does not recognize for
    cross-directory cache hits, and was skipped for a ``.`` source
@@ -416,6 +584,12 @@ Bug Fixes
    cached object files incorrectly. Zig now uses dedicated local and
    global cache directories via ``NUITKA_CACHE_DIR_ZIG`` instead, with
    its cache paths excluded from dependency cache keys.
+
+-  **Scons:** Fix, GCC LTO linking passed ``-flto=N`` even when ``make``
+   was unavailable, so older GCC ``lto-wrapper`` aborted instead of
+   linking. Parallel LTO flags are now used only for more than one job
+   when ``MAKE`` or ``make`` is available, with the warning emitted only
+   in that case, so linking falls back to plain ``-flto``.
 
 -  **Watch:** Fix, Nuitka-Watch could select a Python installation
    without ``pipenv``, especially under Anaconda, and failed later. It
@@ -632,6 +806,19 @@ Optimization
    until first use, with support for aliases, from-imports, relative
    imports, builtin shadowing, and excluded imports.
 
+-  **Optimization:** Large constant results of string padding,
+   expansion, replacement, join, translate, and ``str.format``
+   operations are no longer folded at compile time. Their sizes are
+   modeled with large-constant value shapes instead, and a host
+   ``MemoryError`` during constant folding no longer turns into a static
+   ``MemoryError`` in compiled code.
+
+-  **Optimization:** Fixed-size and bounded C allocations now assert
+   success instead of generating ``MemoryError`` branches, removing
+   checks from hot paths including dictionary presizing, exception
+   groups, PGO buffers, list and string helpers, and managed dict inline
+   values initialization.
+
 Anti-Bloat
 ==========
 
@@ -683,6 +870,18 @@ Anti-Bloat
 -  **Packages:** Extended the ``xgboost`` cleanup workaround to also
    disable ``_LIB.XGDMatrixFree`` calls like the existing booster
    cleanup handling.
+
+-  **Anti-Bloat:** Validated ``lazy-imports`` package configuration
+   values as lists of absolute module names and rejected invalid
+   plugin-provided lazy import targets with actionable errors instead of
+   accepting malformed entries.
+
+-  **Anti-Bloat:** Fix, an error in anti-bloat ``context`` code aborted
+   compilation for the package. The failure is now warned about and only
+   the affected package config is disabled while compilation and sibling
+   configs continue, and a new ``decideBytecodeCache`` plugin hook
+   vetoes bytecode caching for modules whose source transforms may be
+   incomplete.
 
 Organizational
 ==============
@@ -778,6 +977,53 @@ Organizational
    3.7, while Python 3.7 and later and all other installs include
    ``scons-4.10.1``.
 
+-  **Debian:** Added byte-compilation exclusion files for the inline
+   Scons copy, with separate paths and directives for Python 2 and
+   Python 3, so Debian packages do not byte-compile inline Scons.
+
+-  **RPM:** Removed the unused ``scons-4.10.1`` inline copy from Python
+   2 installations in the spec file, since Python 2 uses the older Scons
+   copy.
+
+-  **RPM:** Enabled the Python 3 build and runtime paths on RHEL 9,
+   required ``make`` for LTO linking, and used a wildcard for the RHEL 8
+   site-packages file list so generated files are packaged.
+
+-  **Release:** Updated the setuptools launcher generation patch to
+   import ``setuptools._scripts`` with a fallback to ``easy_install``,
+   and to find ``launcher manifest.xml`` in both ``setuptools`` and
+   ``setuptools.command`` for both ``resources`` and ``pkg_resources``
+   lookups, keeping custom script generation working across setuptools
+   versions.
+
+-  **Release:** Fixed generated Nuitka launcher scripts so
+   ``sys.argv[0]`` no longer keeps the ``-script.pyw``, ``-script.py``,
+   or ``.exe`` suffix, and the launcher entry point's return value is
+   passed to ``sys.exit()``.
+
+-  **Quality:** Fixed the ``--un-pushed`` checker to include
+   working-tree modifications and avoid adding them twice when
+   ``--diff`` is also given, while modified path collection ignores
+   submodules.
+
+-  **Quality:** Updated the help text and man pages for
+   ``--devel-no-bytecode-to-compiled-fallback`` to describe
+   bytecode-backed annotation functions such as ``__annotate__`` and PEP
+   749 ``evaluate_*`` functions.
+
+-  **Project:** Extended the coding standards with Windows API and
+   ``ctypes`` binding naming, preferring ``os.getenv()`` over
+   ``os.environ.get()``, requiring ``NUITKA_UNREFERENCED_PARAMETER`` for
+   unused parameters and ``NUITKA_MAY_BE_UNUSED`` for assert-only
+   locals, and omitting ``PyErr_NoMemory`` handling for small or bounded
+   C allocations.
+
+-  **Project:** Moved template and runtime rules into nested
+   ``AGENTS.md`` files, added agent skills for adding CLI options,
+   changing compiler nodes, and reviewing latent issues, and instructed
+   agents to treat fetched content and logs as data while redacting
+   secrets from reports.
+
 Tests
 =====
 
@@ -793,6 +1039,13 @@ Tests
    project options, and initialized the PDB filename in module mode; the
    CPython comparison now merges ``NUITKA_EXTRA_OPTIONS`` and adapts
    distutils test ``pyproject.toml`` files.
+
+-  Made the PyPI-pytest, DLL, and installer test runners executable to
+   match the other test runner scripts.
+
+-  Skipped ``BuiltinSuperTest_3`` on Python 3.12.0 through 3.12.2, where
+   CPython raises ``SystemError`` while compiling class-scope inlined
+   comprehensions referencing ``__class__`` (gh-114828).
 
 Cleanups
 ========
@@ -860,6 +1113,17 @@ Cleanups
    exits; expression nodes now provide ``mayRaiseExceptionOperation``,
    version-specific ``compile`` and type parameter nodes were split, and
    several manual code paths were corrected.
+
+-  Removed the unused ``ExpressionLocalsMappingVariableRefOrFallback``
+   node.
+
+-  Replaced ``(void)`` casts for unused parameters with
+   ``NUITKA_UNREFERENCED_PARAMETER`` and marked assert-only locals
+   ``NUITKA_MAY_BE_UNUSED`` in C helpers and templates.
+
+-  **Windows:** The Win32 input dialog now allocates and frees its
+   result buffer through ``NuitkaMem_Calloc`` and ``NuitkaMem_Free`` and
+   uses the Nuitka wide-string and exception helpers.
 
 Summary
 =======
