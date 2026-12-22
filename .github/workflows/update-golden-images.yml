@@ -26,6 +26,7 @@ jobs:
         run: echo "name=${ImageOS}" >> "$GITHUB_OUTPUT"
 
       - name: Set up Python
+        id: setup-python
         uses: actions/setup-python@v7
         with:
           python-version: "3.14"
@@ -34,9 +35,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.local/share/virtualenvs
-          key: ${{ runner.os }}-${{ steps.runner-image.outputs.name }}-v2-py314-pipenv-${{ hashFiles('**/Pipfile.lock') }}
+          key: ${{ runner.os }}-${{ steps.runner-image.outputs.name }}-py${{ steps.setup-python.outputs.python-version }}-pipenv-${{ hashFiles('**/Pipfile.lock') }}
           restore-keys: |
-            ${{ runner.os }}-${{ steps.runner-image.outputs.name }}-v2-py314-pipenv-
+            ${{ runner.os }}-${{ steps.runner-image.outputs.name }}-py${{ steps.setup-python.outputs.python-version }}-pipenv-
 
       - name: Cache Playwright browsers
         uses: actions/cache@v6
