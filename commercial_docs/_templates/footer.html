@@ -1,0 +1,23 @@
+{% extends "!footer.html" %}
+
+{%- block extrafooter %}
+<div class='share-button-container'>
+    <nav class="top_link_nav" role='navigation'>
+        <ul>
+          <li class="no_mobile">
+              <div class="logo_container">
+                  <a href="https://nuitka.net/">
+                  <img src="{{ pathto('_static/Nuitka-Logo-Symbol.svg', 1) }}" class="logo" alt="Nuitka Logo" width="28" height="28">
+                  </a>
+              </div>
+          </li>
+          <li class="no_mobile"><a href="https://nuitka.net/user-documentation/">Manual</a></li>
+          <li class="no_mobile"><a href="https://nuitka.net/doc/commercial.html">Commercial</a></li>
+          <li class="no_mobile"><a href="https://nuitka.net/news.html">Blog</a></li>
+          <li class="no_mobile"><a href="/docs/stable/"{% if docs_channel == 'stable' %} class="current"{% endif %}>Stable docs</a></li>
+          <li class="no_mobile"><a href="/docs/staging/"{% if docs_channel == 'staging' %} class="current"{% endif %}>Staging docs</a></li>
+          <li class="no_mobile"><a href="/dashboard">Portal</a></li>
+        </ul>
+    </nav>
+</div>
+{% endblock %}
