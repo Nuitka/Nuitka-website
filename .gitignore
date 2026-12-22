@@ -2,9 +2,11 @@
 *.tmp
 Nuitka-factory
 Nuitka-develop
+Nuitka-commercial-internal
 Nuitka-main
 Nuitka-Tests
 output
+output-commercial
 output.*
 .html-minifier-cache
 .vscode/tags

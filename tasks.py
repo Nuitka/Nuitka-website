@@ -56,6 +56,22 @@ def deploy(c):
     c.run(f"{sys.executable} -m pipenv run python update.py --deploy")
 
 
+@task
+def commercial_docs(c, channel="stable"):
+    c.run(
+        f"{sys.executable} -m pipenv run python docs_commercial.py "
+        f"build --channel {channel}"
+    )
+
+
+@task
+def upload_commercial_docs(c, channel="stable", target="both"):
+    c.run(
+        f"{sys.executable} -m pipenv run python docs_commercial.py "
+        f"upload --channel {channel} --target {target}"
+    )
+
+
 ns = Collection(
     intl,
     site,
@@ -65,5 +81,7 @@ ns = Collection(
     update_downloads,
     post_process,
     deploy,
+    commercial_docs,
+    upload_commercial_docs,
     virtualenv,
 )
