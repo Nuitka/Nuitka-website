@@ -11,7 +11,7 @@ This document outlines the changes for the upcoming **Nuitka**
 includes details on hot-fixes applied to the current stable release,
 |NUITKA_VERSION|.
 
-It currently covers changes up to version **4.5rc4**.
+It currently covers changes up to version **4.5rc5**.
 
 **************************************************
  **Nuitka** Release |NUITKA_VERSION_NEXT| (Draft)
@@ -144,6 +144,15 @@ Bug Fixes
    timer reports that do not need counters, e.g. plugin timing, skip
    creating them. (Fixed in 4.4.3 already.)
 
+-  Fix, cached binary filename and directory helpers returned borrowed
+   references in some paths while callers expected owned references, and
+   temporary path objects were not released during runtime
+   initialization and executable setup. The helpers now consistently
+   return new references, release their temporaries, manage package
+   resource runtime directory temporaries, and use ``Py_SETREF`` when
+   stripping standalone containing directories. (Fixed in 4.4.4
+   already.)
+
 -  Fix, ordering comparisons of lists could crash when an element
    comparison modified or shortened one of the lists, since the helpers
    relied on a separate flag and reused element pointers across user
@@ -254,6 +263,71 @@ Bug Fixes
    allocation and raise ``MemoryError`` or ``OverflowError`` like
    CPython.
 
+-  Fix, clearing the current exception on Python before 3.12 released
+   the exception before clearing the thread-state fields, so destructors
+   could observe stale exception state. The fields are now cleared
+   before releasing references, exception context access and chaining
+   use critical sections and owned references, and user-created context
+   cycles are traversed safely without allocation.
+
+-  Fix, shared variable user tracking kept reverse links to function
+   bodies after cloning, translation, inlining, or closure removal,
+   keeping variables marked as shared or referencing stale scopes.
+   Explicit user tracking now registers clones and outlines and removes
+   links when variables change or finalize.
+
+-  Fix, shared closure cells were not released on normal and exceptional
+   exits when their trace had no value, so escaped closures could keep
+   empty cells alive. Release statements now account for shared
+   variables accessed outside their owner even when the trace is empty.
+
+-  Fix, class body locals mappings exposed provided closure cells such
+   as ``__class__`` as locals, so ``locals()`` synchronization could
+   interfere with zero-argument ``super()``. Class locals mappings now
+   expose only class dictionary variables.
+
+-  Fix, a nested function using explicit ``super(ClassName, self)``
+   inside a function that also used zero-argument ``super()`` created a
+   second ``__class__`` closure variable instead of reusing the outer
+   one. Existing ``__class__`` closure variables are now reused and
+   registered with the function body.
+
+-  Fix, compiled function objects did not clear their attribute
+   references during garbage collection, so reference cycles involving
+   function defaults, type parameters, annotations, annotate callables,
+   or dictionaries were not broken. ``tp_clear`` now clears these
+   attributes while preserving shared closure cells for surviving
+   functions, and deallocation reuses the helper.
+
+-  Fix, assigning or deleting readonly function attributes such as
+   ``__closure__``, ``__globals__``, ``__builtins__``, ``func_closure``,
+   and ``func_globals`` raised errors without preserving the active
+   exception context. Readonly setters are now shared and raise through
+   the context-preserving exception helper for both ``setattr()`` and
+   ``delattr()``.
+
+-  Fix, generator ``throw()`` validation, delegation, and reentry
+   handling diverged from CPython. Throw argument validation is now
+   shared, exception context is preserved for invalid throws, Python
+   3.12+ original arguments are forwarded to delegates, Python 3.15
+   early reentry checks apply, and delegated exits and tracebacks stay
+   consistent across generator and coroutine throw paths.
+
+-  Fix, coroutine and async generator delegation did not keep the
+   delegate alive during ``throw`` attribute lookup, did not mark the
+   owner executing around lookup, and allowed reentry during lookup on
+   Python 3.15. Lookup now holds a delegate reference, sets the
+   executing state as needed, rejects Python 3.15 reentry, and shares
+   the awaitable throw-call helper.
+
+-  Fix, recursion decisions could report the reason from the no-follow
+   pattern match when a follow pattern matched, since both matches
+   shared one reason variable, and inclusion warnings lacked a colon
+   before the reason. Follow and no-follow reasons are now kept
+   separate, inclusion warnings use ``due to:``, and plugin decision
+   reasons are complete sentences ending in a period across the plugin
+   API and standard plugins.
+
 -  **Python 2:** Fix, the ``builtins`` hard import helper was emitted
    for Python 2, which has ``__builtin__`` instead, and the registry
    used the name ``builtin``. The helper is now guarded for Python 3 and
@@ -272,12 +346,29 @@ Bug Fixes
    on Python 2.6, where ``importlib`` is not available. Registration and
    the helper now require Python 2.7 or later.
 
+-  **Python 3.6+:** Fix, class creation exposed ``__classdictcell__``
+   and ``__classcell__`` inconsistently and did not validate the
+   metaclass result against the class cell, so annotation scopes and
+   custom class namespaces diverged from CPython. The class namespace is
+   now exposed as a cell for annotation scopes, both cells are populated
+   in CPython order before the metaclass call, and metaclass
+   replacements are checked with CPython's error and exception context
+   behavior.
+
 -  **Python 3.11/3.12:** Fix, ``BaseExceptionGroup.split`` and
    ``subgroup`` rejected Nuitka compiled functions as predicates,
    because CPython checks for plain Python functions. Both methods are
    now patched on Python 3.11 and 3.12 to support compiled functions for
    functions, closures, methods, and callables while preserving error
    messages and subclass behavior.
+
+-  **Python 3.11+:** Fix, generator, coroutine, and async generator
+   state tracking used separate non-atomic running flags and did not
+   expose CPython's suspended descriptors or Python 3.15 state
+   attributes. States are now unified in atomic status fields, suspended
+   descriptors are exposed on the versions that provide them, Python
+   3.15 ``*_state`` descriptors and constants are added, and ``inspect``
+   state patching is limited to Python before 3.15.
 
 -  **Python 3.12/3.13:** Fix, type parameter variables were evaluated in
    the wrong scope for functions, aliases, generators, coroutines, and
@@ -409,6 +500,14 @@ Bug Fixes
    for ``torch`` builds. ``codesign`` is now invoked in batches that fit
    the command line while preserving file order.
 
+-  **Linux:** Fix, static libpython linking on musl failed because
+   ``_locale`` needs ``-lintl``, and musl ``ldd`` reports
+   unresolved-symbol relocation errors for runtime-loaded modules while
+   still listing dependencies. ``intl`` is now added when the host
+   Python configuration needs it, module linker libraries come from the
+   target specification, and ``ldd`` output is accepted for this case
+   when dependencies were listed.
+
 -  **Compatibility:** Fix, Unicode equality and inequality helpers read
    ``PyUnicode_GET_LENGTH`` and the string kind before ensuring legacy
    strings were ready on Python below 3.12, violating the PEP 393 API
@@ -488,6 +587,50 @@ Bug Fixes
    and paths, and saved internal module entries include their module
    pointer so fallback matching cannot select an unrelated module.
 
+-  **Compatibility:** Fix, Python 2 ``int()`` and ``long()`` with an
+   explicit base did not match CPython for float bases, bases outside
+   the C ``int`` range, unicode inputs, or byte strings with embedded
+   NULs. Float bases now raise the same ``TypeError``, out-of-range
+   bases fall back to calling the type, unicode values use
+   ``PyInt_FromUnicode`` or ``PyLong_FromUnicode``, and embedded-NUL
+   bytes fall back to the Python-level call.
+
+-  **Compatibility:** Fix, Python 2 ``unicode()`` encoding and errors
+   arguments could silently truncate at embedded NULs, and unicode
+   concatenation or append did not preserve empty-string identities like
+   CPython. Embedded NULs are now rejected, empty operands return the
+   other object directly, and empty resize results use the interned
+   empty string with correct reference handling.
+
+-  **Compatibility:** Fix, dynamically looked up callable and class
+   names could convert non-string names without a type-name fallback or
+   disturb exception state, and Python 2 classic instances did not
+   expose ``__class__`` and ``__dict__`` directly. Lookups now use
+   string helpers with type-name fallbacks, preserve exception state,
+   and handle classic instance attributes.
+
+-  **Compatibility:** Fix, star imports did not propagate assignment
+   errors, Python 3 import errors truncated non-string or non-ASCII
+   import names, parent module lookup required C-string conversion, and
+   invalid ``isinstance()`` or ``issubclass()`` arguments missed
+   CPython's error messages. These paths now preserve errors, format
+   full import names, find parents through Unicode helpers, match
+   CPython messages, and apply abstract subclass recursion checks only
+   on Python 3.10 and later.
+
+-  **Compatibility:** Fix, generator frame exception fields were cleared
+   on return on Python before 3.7, where those fields hold the caller's
+   exception until the runtime restores it. Clearing is now limited to
+   Python 3.7 and later.
+
+-  **Compatibility:** Fix, asynchronous generator ``asend()``,
+   ``athrow()``, and ``aclose()`` awaitables did not match CPython's
+   version-specific throw arity, reuse, close, and ``GeneratorExit``
+   behavior, and could lose exception context or mis-manage ``asend()``
+   arguments. Awaitable state transitions now follow CPython, completion
+   and reuse errors preserve context, and Python 3.15 early arity checks
+   apply.
+
 -  **Module:** Fix, internal module loading and ``find_spec`` mishandled
    loader state: loader objects were shared so ``load_module`` and
    ``is_package`` could resolve the wrong entry, reloading internal
@@ -530,6 +673,48 @@ Bug Fixes
    standalone mode. The configuration is now propagated, with
    ``PYTHON_GIL`` temporarily unset and restored around initialization
    for non-standalone builds.
+
+-  **NoGIL:** Fix, merging dictionaries through ``**`` unpacking and
+   ``dict.update()`` could iterate caller dictionaries directly while
+   another thread modified them. Exact dictionaries are now copied
+   before merging or iterating, ``DICT_COPY`` uses ``PyDict_Copy`` on
+   free-threaded builds, and complex-call helpers copy star dictionaries
+   unless a runtime GIL is guaranteed.
+
+-  **NoGIL:** Fix, compiled cell reads, writes, deletes, and frame local
+   or closure inspection accessed cell contents without synchronization,
+   and closure inspection could assert on empty cells. Cell operations
+   now use lock-aware helpers and hold temporary references when the
+   runtime GIL is not guaranteed, closures are read directly from
+   function objects, and empty cells report ``ValueError``.
+
+-  **NoGIL:** Fix, compiled function, generator, coroutine, and async
+   generator hashes used non-atomic counters that could duplicate values
+   or produce the reserved ``-1`` hash under free-threaded execution.
+   Counters are now atomic per type and masked to avoid ``-1``, and
+   bound methods compare by function identity instead of counter values.
+
+-  **NoGIL:** Fix, compiled generators used non-atomic state transitions
+   and unsynchronized yield-from, frame, and name access, risking races
+   on free-threaded Python. State transitions now use atomic claims,
+   yield-from and frame or name access are synchronized, delegated
+   iterators remain visible during throw and close on Python before
+   3.13, and reentrant throw errors match CPython.
+
+-  **NoGIL:** Fix, exception traceback reads, attachments, and
+   ``__traceback__`` assignments were not synchronized with concurrent
+   threads, and generated code manipulated tracebacks directly.
+   Traceback operations now use critical sections and owned references,
+   frame traceback attachment and exception line restoration use
+   centralized runtime helpers, and concurrent traceback replacement is
+   covered.
+
+-  **NoGIL:** Fix, generator, coroutine, and async generator awaitable
+   state, awaiting flags, and reentry handling were not consistently
+   atomic or shared, risking races during closure cleanup, throw lookup,
+   and frame inspection. Shared helpers now use atomic updates for
+   state, names, frames, closures, and throws, and awaitable reentry,
+   close, delegate cleanup, and finalization match CPython.
 
 -  **Onefile:** Fix, POSIX temporary directory creation only checked
    whether a path existed, so an attacker-controlled directory or
@@ -590,6 +775,17 @@ Bug Fixes
    linking. Parallel LTO flags are now used only for more than one job
    when ``MAKE`` or ``make`` is available, with the warning emitted only
    in that case, so linking falls back to plain ``-flto``.
+
+-  **Scons:** Fix, module builds using static libpython did not pass
+   module linker libraries, and backend and offset Python link
+   configuration was duplicated. Link configuration is now shared in
+   ``SconsPythonBuild``, and module linker libraries are passed for
+   static libpython links.
+
+-  **Scons:** Fix, static system archive selection via
+   ``linkSystemLibrary`` was also used for shared object and module
+   builds, although archives may not be position-independent. Static
+   archives are now preferred only for executables.
 
 -  **Watch:** Fix, Nuitka-Watch could select a Python installation
    without ``pipenv``, especially under Anaconda, and failed later. It
@@ -819,6 +1015,22 @@ Optimization
    groups, PGO buffers, list and string helpers, and managed dict inline
    values initialization.
 
+-  **Optimization:** Keyword argument handling now skips redundant key
+   type and duplicate checks for exact unicode dictionaries, and
+   duplicate keyword errors are reported properly in optimized builds
+   instead of asserting.
+
+-  **Optimization:** The guaranteed runtime GIL setting is now cached in
+   global compiler state during option parsing and reused for module
+   references, generated builtin references, and complex call helpers
+   instead of querying options repeatedly.
+
+-  **Optimization:** Unused closure variable removal now runs for
+   outline bodies and receives the relevant trace collection, class
+   namespace propagation reconsiders unused variables when propagation
+   was inhibited, and variable unregistration verifies identity so
+   another variable with the same name is not removed.
+
 Anti-Bloat
 ==========
 
@@ -927,6 +1139,11 @@ Organizational
    Python through ``PATH`` or the VS Code alias file like the other tool
    launchers. (Added in 4.4.2 already.)
 
+-  **Release:** Fixed the older setuptools fallback launcher generation
+   to use ``_getEntryPoints`` and pass package and function names to
+   ``runner_script_template`` like the newer setuptools path. (Fixed in
+   4.4.4 already.)
+
 -  **UI:** The version output now reports ``GIL: yes (free-threaded
    build)`` when a free-threaded Python runs with the GIL enabled
    instead of plain ``yes``.
@@ -1024,6 +1241,27 @@ Organizational
    agents to treat fetched content and logs as data while redacting
    secrets from reports.
 
+-  **Quality:** The ``codespell`` checker now reads files as UTF-8 when
+   detecting ignored and generated files, avoiding locale-dependent
+   decoding failures on Windows e.g. with emoji in the issue template.
+
+-  **Project:** Split detailed coding, compiler, compatibility, and
+   verification rules into ``.agents/references/`` files, leaving
+   ``.agents/rules/`` as short pointers, and updated subtree guides,
+   Developer Manual links, contribution links, and planning gate
+   wording.
+
+-  **Project:** Added skills for C runtime changes, SCons changes,
+   package configuration, and miscompilation diagnosis, updated MRE
+   workflows to use per-task scratch directories, and expanded
+   verification guidance with NoGIL invariants, CPython comparisons,
+   C-API audits, and exception-format checks.
+
+-  **Project:** Require independent read-only reviews before finalizing
+   changes, named reviewers and models in latent-issue reports, and
+   clarified contributor and PR guidance for AI-generated code, external
+   content, and push authorization.
+
 Tests
 =====
 
@@ -1046,6 +1284,9 @@ Tests
 -  Skipped ``BuiltinSuperTest_3`` on Python 3.12.0 through 3.12.2, where
    CPython raises ``SystemError`` while compiling class-scope inlined
    comprehensions referencing ``__class__`` (gh-114828).
+
+-  Added tests for ``__class__`` and ``__dict__`` access on Python 2
+   classic instances and for unbound method receiver validation.
 
 Cleanups
 ========
@@ -1124,6 +1365,32 @@ Cleanups
 -  **Windows:** The Win32 input dialog now allocates and frees its
    result buffer through ``NuitkaMem_Calloc`` and ``NuitkaMem_Free`` and
    uses the Nuitka wide-string and exception helpers.
+
+-  Consolidated container unpacking helpers and call construction across
+   dictionary, list, and set unpacking, and shared sequence literal,
+   sync and async function, and sync and async with statement
+   reformulation paths.
+
+-  Split comma-separated and shell-pattern repeatable options in their
+   parsing actions and recognized them as list options, so option
+   getters use normalized lists directly and deferred splitting was
+   removed from data file, plugin, flag, and warning mnemonic getters.
+
+-  Simplified the module variable accessor caching decision to a single
+   condition.
+
+-  Removed unreachable version branches and duplicate non-free-threaded
+   dictionary lookup fallbacks, which simplified Python 3.14 dictionary
+   allocation when freelists are disabled, and removed dead pre-3.10
+   preprocessor branches from the uncompiled generator send fallback.
+
+-  Documented that coroutine GC traversal deliberately skips
+   ``__name__`` and ``__qualname__`` because plain strings cannot
+   participate in reference cycles.
+
+-  Moved the pre-3.13 no-op free-threaded atomic and critical-section
+   macros from ``allocator.h`` to ``cpython_api_compat.h`` so all
+   headers can use them.
 
 Summary
 =======
