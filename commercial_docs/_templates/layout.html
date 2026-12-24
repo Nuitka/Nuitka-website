@@ -1,0 +1,19 @@
+{% extends "!layout.html" %}
+
+{% block extrabody %}
+<div class="commercial-docs-topbar">
+  <div class="commercial-docs-topbar-inner">
+    <a class="commercial-docs-brand" href="https://nuitka.net/">
+      <img src="{{ pathto('_static/Nuitka-Logo-Symbol.svg', 1) }}" alt="Nuitka" width="24" height="24">
+      <span>Nuitka Commercial Docs</span>
+    </a>
+    <nav class="commercial-docs-nav" aria-label="Commercial docs navigation">
+      <a class="commercial-docs-dashboard" href="/dashboard">Dashboard</a>
+      <a href="/docs/stable/"{% if docs_channel == 'stable' %} class="current"{% endif %}>Stable docs</a>
+      <a href="/docs/staging/"{% if docs_channel == 'staging' %} class="current"{% endif %}>Staging docs</a>
+      <a href="https://nuitka.net/doc/commercial.html">Commercial</a>
+      <a href="https://nuitka.net/user-documentation/">Manual</a>
+    </nav>
+  </div>
+</div>
+{% endblock %}

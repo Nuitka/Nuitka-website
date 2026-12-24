@@ -1,4 +1,103 @@
 /* Gated Nuitka Commercial documentation additions. */
+.commercial-docs-topbar {
+	position: fixed;
+	top: 0;
+	left: 0;
+	right: 0;
+	z-index: 1000;
+	height: 52px;
+	background: #fff;
+	border-bottom: 1px solid #e1e4e5;
+	box-shadow: 0 1px 3px rgba(0, 0, 0, .06);
+	font-family: Lato, "Helvetica Neue", Arial, sans-serif;
+}
+
+.commercial-docs-topbar-inner {
+	display: flex;
+	align-items: center;
+	gap: 18px;
+	height: 100%;
+	max-width: 1200px;
+	margin: 0 auto;
+	padding: 0 16px;
+}
+
+.commercial-docs-brand {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	color: #2980b9;
+	font-weight: 700;
+	text-decoration: none;
+	white-space: nowrap;
+}
+
+.commercial-docs-brand img {
+	width: 24px;
+	height: 24px;
+}
+
+.commercial-docs-nav {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	overflow-x: auto;
+	font-size: 14px;
+}
+
+.commercial-docs-nav a {
+	color: #1c5e89;
+	text-decoration: none;
+	white-space: nowrap;
+	padding: 4px 0;
+}
+
+.commercial-docs-nav a:hover {
+	text-decoration: underline;
+}
+
+.commercial-docs-nav a.current {
+	font-weight: 700;
+	border-bottom: 2px solid currentColor;
+}
+
+.commercial-docs-nav a.commercial-docs-dashboard {
+	border: 1px solid #2980b9;
+	border-radius: 6px;
+	padding: 4px 10px;
+	font-weight: 700;
+}
+
+.wy-grid-for-nav {
+	top: 52px;
+	height: calc(100% - 52px);
+}
+
+.wy-nav-side {
+	top: 52px;
+	height: calc(100% - 52px);
+}
+
+.wy-nav-top {
+	top: 52px;
+}
+
+@media screen and (max-width: 640px) {
+	.commercial-docs-topbar-inner {
+		gap: 10px;
+		padding: 0 10px;
+	}
+
+	.commercial-docs-brand span {
+		font-size: 13px;
+	}
+
+	.commercial-docs-nav {
+		gap: 10px;
+		font-size: 13px;
+	}
+}
+
 .top_link_nav a.current {
 	font-weight: 700;
 }
