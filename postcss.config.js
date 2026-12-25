@@ -98,13 +98,9 @@ module.exports = {
 		}),
 
 		require("cssnano")({
-			preset: [
-				"default",
-				{
-					discardComments: { removeAll: true },
-					normalizeWhitespace: true,
-				},
-			],
+			options: {
+				discardComments: { removeAll: true },
+			},
 		}),
 	],
 };
