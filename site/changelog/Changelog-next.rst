@@ -11,7 +11,7 @@ This document outlines the changes for the upcoming **Nuitka**
 includes details on hot-fixes applied to the current stable release,
 |NUITKA_VERSION|.
 
-It currently covers changes up to version **4.5rc5**.
+It currently covers changes up to version **4.5rc6**.
 
 **************************************************
  **Nuitka** Release |NUITKA_VERSION_NEXT| (Draft)
@@ -328,6 +328,29 @@ Bug Fixes
    reasons are complete sentences ending in a period across the plugin
    API and standard plugins.
 
+-  Fix, the ``ASYNC_AWAIT`` definition for the C++ compilation fallback
+   used ``int`` for its ``await_kind`` parameter while the declaration
+   uses ``Await_Kind``, so C++ builds rejected the mismatched signature.
+   The parameter type now matches the declaration.
+
+-  Fix, optimizing an invalid ``type()`` call with two arguments into a
+   raised ``TypeError`` dropped the evaluation side effects of its
+   arguments. The argument side effects are now preserved before the
+   error is raised.
+
+-  Fix, command batching measured command, environment, and argument
+   sizes in characters, which underestimated the limit on POSIX for
+   non-ASCII paths. Sizes now use filesystem-encoded byte counts on
+   POSIX through the new ``getFilesystemEncodedSize`` helper, while
+   Windows keeps character counts.
+
+-  Fix, a zero-argument call to ``super()`` where ``super`` could
+   resolve to a local or module variable still used the builtin
+   ``super`` semantics and ignored the shadowing. Such calls are now
+   dispatched at runtime between the builtin ``super`` types and
+   arbitrary callables with CPython-compatible implicit ``__class__``
+   and first-argument handling.
+
 -  **Python 2:** Fix, the ``builtins`` hard import helper was emitted
    for Python 2, which has ``__builtin__`` instead, and the registry
    used the name ``builtin``. The helper is now guarded for Python 3 and
@@ -403,6 +426,13 @@ Bug Fixes
    outlined variables are not treated as closure cells in Python-source
    functions.
 
+-  **Python 3.13+:** Fix, functions without local variables did not
+   publish a frame type description and frame storage pointer, so
+   ``FrameLocalsProxy`` did not work. Frames now publish an empty type
+   description and storage pointer, including pass-through closures
+   without locals or free variables, and the empty locals assertion
+   allows for this case.
+
 -  **Python 3.14+:** Fix, ``NotImplemented`` was treated as having a
    constant truth value on Python 3.14, where truth-testing it raises
    ``TypeError``. A dedicated reference node is now used for Python 3.14
@@ -442,6 +472,11 @@ Bug Fixes
    now passed as ``.0`` for every generator expression and iterator
    creation happens in the generator body.
 
+-  **Python 3.16:** Fix, the private opcode deoptimization table used by
+   uncompiled generator integration still mapped the removed
+   ``DELETE_DEREF`` opcode and lacked opcode 116 after the Python 3.16
+   opcode changes. The table now follows the new opcode layout.
+
 -  **Standalone:** Fix, platform-specific standard library support
    modules were auto-included on unrelated platforms, such as
    ``_osx_support`` on Linux or ``_android_support`` on desktop systems.
@@ -467,6 +502,13 @@ Bug Fixes
    did not unwrap ``__func__``. Plugins and callbacks are now inserted
    directly at their priority positions, and bound callback functions
    compare correctly.
+
+-  **Plugins:** Fix, runtime information queries ran plugin setup code
+   with normal standard output, so setup output could corrupt the marker
+   protocol, and failed queries returning ``None`` were dereferenced by
+   the DLL files plugin. Standard output is now redirected during setup
+   and query results are written through the saved stdout handle, and
+   the DLL files plugin handles a missing query result.
 
 -  **Windows:** Fix, temporary path ``{RANDOM}`` values only mixed
    performance-counter and address values and now use ``RtlGenRandom``
@@ -495,6 +537,31 @@ Bug Fixes
    onefile bootstrap and test runners, with CRT report files refreshed
    after console redirection.
 
+-  **Windows:** Fix, standard handle redirection to files could publish
+   a closed temporary Win32 handle after ``_wfreopen`` or ``dup2`` and
+   lost valid CRT descriptors when their Win32 handle slot was empty, so
+   child processes could inherit invalid handles. The final CRT
+   descriptor handle is now obtained with ``_get_osfhandle`` and marked
+   inheritable before ``SetStdHandle``, redirected input is opened as an
+   existing binary file, invalid handles abort, and the obsolete
+   duplicate-and-close workaround was removed.
+
+-  **Windows:** Fix, redirecting standard handles from Python file
+   objects queried ``_get_osfhandle`` from the incorrect C runtime on
+   MinGW and could lose active exceptions or publish invalid pseudo
+   handles. MinGW builds now use ``msvcrt.get_osfhandle``, active
+   exceptions are preserved around handle lookup, negative or
+   overflowing file numbers are rejected, the cached ``msvcrt`` module
+   is released, and null, ``INVALID_HANDLE_VALUE``, and ``-2`` pseudo
+   handles are ignored when setting standard handles.
+
+-  **Windows:** Fix, partially redirecting one standard stream could
+   disturb unrelated Win32 standard handles because the CRT could
+   overwrite or close aliased slots. Unrelated handles are now saved and
+   restored around redirection, aliased handles are backed up with
+   ``DuplicateHandle`` preserving inheritability, empty slots stay
+   empty, and stale invalid handles are not republished.
+
 -  **macOS:** Fix, code signing a large standalone program could fail
    when the list of files exceeded the command line length limit, e.g.
    for ``torch`` builds. ``codesign`` is now invoked in batches that fit
@@ -507,6 +574,14 @@ Bug Fixes
    Python configuration needs it, module linker libraries come from the
    target specification, and ``ldd`` output is accepted for this case
    when dependencies were listed.
+
+-  **Linux:** Fix, static libpython selection on Debian only preferred
+   the ``-pic.a`` archive for Python 3, and Debian Python 2 static
+   archives could be considered PIC based on ``PY_CORE_CFLAGS`` despite
+   being non-PIC. Debian's ``-pic.a`` archive is now preferred for
+   Python before 3.14 independent of the Python major version, static
+   linking is skipped for Debian Python 3.14 and later, and Debian
+   Python 2 static archives are treated as non-PIC.
 
 -  **Compatibility:** Fix, Unicode equality and inequality helpers read
    ``PyUnicode_GET_LENGTH`` and the string kind before ensuring legacy
@@ -631,6 +706,15 @@ Bug Fixes
    and reuse errors preserve context, and Python 3.15 early arity checks
    apply.
 
+-  **Compatibility:** Fix, keyword unpacking with ``**mapping`` did not
+   follow CPython's mapping protocol when a dictionary subclass overrode
+   iteration, and error handling for ``keys()`` lookup and calls
+   differed across Python versions. Dictionary iteration is now used
+   only when the iterator slot is not overridden, through
+   ``DICT_CHECK_BUILTIN_ITERATION``, mapping key iteration helpers
+   implement CPython-compatible errors including Python 3.15
+   translation, and dictionary updates reuse the same runtime helpers.
+
 -  **Module:** Fix, internal module loading and ``find_spec`` mishandled
    loader state: loader objects were shared so ``load_module`` and
    ``is_package`` could resolve the wrong entry, reloading internal
@@ -716,6 +800,15 @@ Bug Fixes
    state, names, frames, closures, and throws, and awaitable reentry,
    close, delegate cleanup, and finalization match CPython.
 
+-  **NoGIL:** Fix, debug builds asserted on a zero reference count
+   during garbage collection traversal of compiled frames, functions,
+   generators, coroutines, and async generators, because the
+   free-threaded garbage collector can traverse objects after queued
+   references were merged. A new ``CHECK_OBJECT_GC_TRAVERSE`` check
+   permits a zero count under ``Py_GIL_DISABLED`` and is used in their
+   ``tp_traverse`` implementations, and frame traversal asserts the
+   exact frame type directly.
+
 -  **Onefile:** Fix, POSIX temporary directory creation only checked
    whether a path existed, so an attacker-controlled directory or
    symlink could be reused. Existing temporary directories must now be
@@ -733,6 +826,20 @@ Bug Fixes
    with a hint that Nuitka may have changed during compilation, and
    ``OSError`` or non-zero exits now report actionable error messages
    instead of tracebacks.
+
+-  **Onefile:** Fix, the payload main filename was only learned while
+   unpacking, so cached payloads and DLL mode children could miss it,
+   and DLL mode children did not close payload data before running the
+   DLL. The main filename is now resolved from the first
+   table-of-contents entry after reading the payload header, DLL mode
+   children close payload data before running the DLL even with a cached
+   payload, and payload path expansion failures abort immediately.
+
+-  **Onefile:** Fix, the ``{PROGRAM}`` template expanded to the
+   extracted executable's ``argv[0]`` in DLL mode instead of the
+   original executable path. It now uses ``getBinaryPath()`` when the
+   payload runs in DLL mode, and the documentation states that extracted
+   executables receive the original program path as ``argv[0]``.
 
 -  **PGO:** Fix, PGO with MSVC and ClangCL requires LTO, but automatic
    LTO could be disabled for large module counts and ``--pgo-c`` with
@@ -787,6 +894,18 @@ Bug Fixes
    builds, although archives may not be position-independent. Static
    archives are now preferred only for executables.
 
+-  **Scons:** Fix, the adapted Python header cache directory contains
+   the Nuitka version and leaked into compiler include paths, so paths
+   changed between Nuitka versions. It is now registered as a stable
+   include root, keeping compiler paths stable without changing which
+   cached headers are read.
+
+-  **UI:** Fix, ``--project`` builds failing to import ``uv_build`` only
+   reported that it was not installed. The error now includes the
+   underlying import error and explains that ``[build-system].requires``
+   must be installed in the environment running Nuitka, because Nuitka
+   does not install build requirements automatically.
+
 -  **Watch:** Fix, Nuitka-Watch could select a Python installation
    without ``pipenv``, especially under Anaconda, and failed later. It
    now always requires ``pipenv`` for watched Python installations and
@@ -798,6 +917,19 @@ Bug Fixes
    and pass the target architecture to the link step; GCC and Clang
    style ``-march`` names are normalized for Zig, and the Zig package on
    macOS was updated to 0.17.1.
+
+-  **Zig:** Fix, the ``ziglang`` package was only pinned to ``0.17.1``
+   on macOS and unpinned elsewhere. It is now pinned to ``0.17.1`` on
+   all platforms.
+
+-  **FreeBSD:** Fix, overflow exception masking used legacy
+   ``fpgetmask()``/``fpsetmask()`` and could lose other floating-point
+   exception masks. It now uses ``fedisableexcept(FE_OVERFLOW)``,
+   preserving the other masks.
+
+-  **FreeBSD:** Fix, path decoding aborted when creating a ``UTF-8``
+   locale failed on macOS, FreeBSD, and NetBSD. It now falls back to
+   ``C.UTF-8`` and ``en_US.UTF-8`` before aborting.
 
 Package Support
 ===============
@@ -845,6 +977,16 @@ Package Support
    ``qmldir``; designer assets and Qt Creator metadata such as
    ``qmltypes``, ``metainfo``, and Markdown files are also skipped.
 
+-  **Plugins:** Added ``faiss.swigfaiss`` and its ``swigfaiss_avx2``,
+   ``swigfaiss_avx512``, and ``swigfaiss_sve`` variants to the modules
+   compiled as bytecode, since the SWIG-generated wrappers gain nothing
+   from compilation.
+
+-  **Standalone:** Added collection of ``libiomp5md.dll`` and
+   ``libomp.dll`` for conda-forge ``numpy`` installations on Windows
+   when the ``conda-meta`` metadata shows MKL BLAS
+   (``libblas-*_mkl.json``) and ``llvm-openmp`` metadata files.
+
 New Features
 ============
 
@@ -888,6 +1030,25 @@ New Features
    containers, mapping container Python versions to their
    ``/opt/python/cpX.Y...`` interpreter layout including free-threaded
    ``t`` ABIs, with container family specific version validation.
+
+-  **Python 3.16:** Added support for the ``??`` None-coalescing
+   operator. Operands are evaluated from left to right and the first
+   value that is not ``None`` is returned by identity without truth
+   testing or repeated evaluation, implemented by reformulating the
+   ``Coalesce`` boolean operation through a temporary outline value.
+
+   .. code:: python
+
+      print(0 ?? fail())
+      # 0, fail() is not called
+
+-  **PGO:** Added Clang C-level PGO support for ``--pgo-c``, including
+   profile generation with ``-fprofile-instr-generate``, merging through
+   the compiler's matching ``llvm-profdata`` tool, cleanup, and compiler
+   settings; ``clcache`` now invalidates cached objects when Clang PGO
+   profile contents change. C-level PGO handling moved into a dedicated
+   ``PgoC`` module, ClangCL no longer assumes MSVC-compatible options,
+   and Clang can use ``--pgo-c`` without LTO.
 
 Optimization
 ============
@@ -1030,6 +1191,48 @@ Optimization
    namespace propagation reconsiders unused variables when propagation
    was inhibited, and variable unregistration verifies identity so
    another variable with the same name is not removed.
+
+-  **Optimization:** Reworked compiled function call handling to use
+   shared argument binding and positional default helpers, simplify
+   generated positional call paths, and replace ``__defaults__``
+   atomically under free-threading. Compiled object name access is now
+   shared between functions, methods, generators, and type aliases, and
+   call, argument, unbound method, and exception-construction errors
+   preserve their exception context. Calls without the GIL are faster
+   and handle value references and concurrent ``__defaults__``
+   replacement correctly.
+
+-  **Optimization:** Branch conditions for ``if``, ``while``, and
+   conditional expressions are now built directly, avoiding a second
+   truth test through ``__bool__`` for negated conditions on Python 3.7
+   and later, and preserving CPython's branch truth-test line
+   attribution on Python 3.8 through 3.11.
+
+-  **Optimization:** Compressed trailing alphabetic string sequences in
+   the constants blob, encoding runs such as ``"a"``, ``"b"``, ... with
+   a dedicated tag and suffix count, with the data composer and runtime
+   decoding the implied suffix strings.
+
+-  **Optimization:** Stopped emitting a duplicate constant blob accessor
+   for the ``code`` resource mode, reusing the accessor already declared
+   in ``blobs.h`` and removing the redundant
+   ``_NUITKA_CONSTANTS_FROM_C23_EMBED`` branches from the constants blob
+   helpers.
+
+-  **Optimization:** Duplicate parameter checking in
+   ``ParameterSpec.checkParametersValid`` rescanned all parameter names
+   for every parameter. It now tracks seen names in a set, avoiding
+   quadratic behavior while preserving the Python 3.15 error message
+   variant.
+
+-  **Optimization:** Improved dictionary copying for sparse and subclass
+   dictionaries. ``DICT_COPY`` now uses a safe sparse fallback that
+   preserves source mutation checks and key equality failures,
+   ``DICT_SUBCLASS_COPY`` and ``ExpressionDictSubclassCopy`` support
+   dictionaries using built-in iteration, and copy operations account
+   for exceptions and side effects. Function cloning and ``TO_DICT``
+   handle copy failures and side effects, and sparse-copy coverage was
+   added to the unpacking tests.
 
 Anti-Bloat
 ==========
@@ -1262,6 +1465,11 @@ Organizational
    clarified contributor and PR guidance for AI-generated code, external
    content, and push authorization.
 
+-  **Quality:** Fixed the pre-push hook to pass newline-separated file
+   lists and run checks in chunks below the Windows command line length
+   limit, preserving ``IFS`` and globbing state, and the specialized C
+   and Python generators are checked without passing individual files.
+
 Tests
 =====
 
@@ -1287,6 +1495,10 @@ Tests
 
 -  Added tests for ``__class__`` and ``__dict__`` access on Python 2
    classic instances and for unbound method receiver validation.
+
+-  Restricted ``testSharedDefaults`` in ``ClosureThreadedTest313.py`` to
+   Python 3.14.7 and later or GIL builds, because free-threaded CPython
+   before 3.14.7 races when replacing ``__defaults__`` (gh-154821).
 
 Cleanups
 ========
@@ -1391,6 +1603,27 @@ Cleanups
 -  Moved the pre-3.13 no-op free-threaded atomic and critical-section
    macros from ``allocator.h`` to ``cpython_api_compat.h`` so all
    headers can use them.
+
+-  Moved the ``nuitka/prelude.h`` include before the macOS ``unistd.h``
+   include in ``MainProgram.c`` for better MonolithPy integration.
+
+-  Replaced the ``atomicwrites`` inline copy with a native
+   ``withAtomicWrite`` helper in ``FileOperations`` that performs atomic
+   replacement with directory ``fsync`` on POSIX and ``MoveFileExW`` on
+   Windows, and removed the Debian dependency on
+   ``python-atomicwrites``.
+
+-  Centralized generated node child parameter naming with an ``_arg``
+   suffix for ``object`` and ``sentinel``, regenerated
+   ``ExpressionBuiltinIter2`` to use ``sentinel_arg``, updated the
+   iterator extractor, and silenced ``redefined-builtin`` warnings in
+   ``PythonSourceCodeGeneration`` for the built-in ``sentinel`` name.
+
+-  Kept the uninitialized ``_kw_list_get_data`` declaration in the
+   resource reader only for ``__IDE_ONLY__`` and moved
+   ``Nuitka_ResourceReaderFiles_nb_truediv`` after the
+   ``Nuitka_ResourceReaderFiles_Type`` definition to avoid duplicate
+   static declaration warnings and a forward declaration.
 
 Summary
 =======
