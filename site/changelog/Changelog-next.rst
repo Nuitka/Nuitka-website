@@ -11,7 +11,7 @@ This document outlines the changes for the upcoming **Nuitka**
 includes details on hot-fixes applied to the current stable release,
 |NUITKA_VERSION|.
 
-It currently covers changes up to version **4.5rc8**.
+It currently covers changes up to version **4.5rc9**.
 
 **************************************************
  **Nuitka** Release |NUITKA_VERSION_NEXT| (Draft)
@@ -437,6 +437,21 @@ Bug Fixes
    first line. A leading BOM is now stripped from the first line before
    parsing option comments.
 
+-  Fix, import optimization for dynamically registered hard modules
+   could skip or replace parent module attributes that can change at run
+   time. Trust and attribute lookup optimization is now skipped for
+   dynamic hard modules, and fromlist submodule imports only bind the
+   child onto its parent when the attribute is missing, matching
+   CPython.
+
+-  Fix, looking up a key in the ``sys.modules`` dictionary of a compiled
+   program did not resolve internal compiled module loader entries by
+   their runtime display name or loader-name alias unless an explicit
+   entry existed. Internal module lookup through
+   ``Nuitka_LookupSysModulesValue`` now checks display names and
+   aliases, while ignoring non-string keys, NUL bytes, lone surrogates,
+   and extension or internal entries that cannot be looked up this way.
+
 -  **Python 2:** Fix, the ``builtins`` hard import helper was emitted
    for Python 2, which has ``__builtin__`` instead, and the registry
    used the name ``builtin``. The helper is now guarded for Python 3 and
@@ -701,6 +716,15 @@ Bug Fixes
    inconsistent details or lack the proper Windows error type. The error
    code is now captured once before formatting and raised through
    ``ctypes.WinError``.
+
+-  **Windows:** Fix, WinLibs GCC 15.3.0 expands its default manifest
+   path without escaping spaces, breaking MinGW links in paths with
+   spaces or overridden GCC prefixes.
+   ``_workaroundMingwDefaultManifest`` copies ``default-manifest.o``
+   into a relative build directory and passes it through ``-B`` and the
+   object path, skips the workaround for clean paths on Python 3.8 and
+   later, reports manifest lookup failures, and rejects build or working
+   directories on different drives.
 
 -  **macOS:** Fix, code signing a large standalone program could fail
    when the list of files exceeded the command line length limit, e.g.
@@ -974,6 +998,14 @@ Bug Fixes
    releasing the losing unmarshalled code object and reusing the
    published one.
 
+-  **NoGIL:** Fix, debug refcount assertions could fail during
+   concurrent biased reference count merges under ``Py_GIL_DISABLED``
+   because reading the local and shared fields separately could tear. A
+   new ``Nuitka_CheckObjectRefcnt`` helper handles immortal counts and
+   merge transitions safely and is now used by ``CHECK_OBJECT``,
+   ``CHECK_OBJECT_X``, deep object checks, and direct call or builtin
+   attribute checks.
+
 -  **Onefile:** Fix, POSIX temporary directory creation only checked
    whether a path existed, so an attacker-controlled directory or
    symlink could be reused. Existing temporary directories must now be
@@ -1064,6 +1096,12 @@ Bug Fixes
    changed between Nuitka versions. It is now registered as a stable
    include root, keeping compiler paths stable without changing which
    cached headers are read.
+
+-  **Scons:** Fix, ``c23_embed`` resource mode failed with Clang,
+   ClangCL, and Zig when a constant blob started with BOM bytes that
+   Clang rejects in ``#embed`` resources. A harmless byte is now
+   prepended to a copy and skipped with ``clang::offset(1)``, while the
+   checksum is still computed from the original blob.
 
 -  **UI:** Fix, ``--project`` builds failing to import ``uv_build`` only
    reported that it was not installed. The error now includes the
@@ -1189,8 +1227,49 @@ Package Support
    ``OpenGL.Tk`` backends, so OpenGL 4 declaration lookups work in
    standalone builds.
 
+-  **Standalone:** Added support for ``toga-core`` 0.6 and later backend
+   entry points, resolving installed backend entry point modules into
+   generated implicit imports for ``toga.platform``.
+
+-  **Standalone:** Added support for ``WebView2`` runtime files on
+   Windows, including the ``Microsoft.Web.WebView2.Core.dll`` and
+   ``Microsoft.Web.WebView2.WinForms.dll`` data files and matching
+   ``WebView2Loader`` DLLs for ``x86``, ``x86_64``, and ``arm64``.
+
+-  **Standalone:** Added support for ``flet`` lazy exports, querying
+   Flet's public ``_LAZY`` export mapping at runtime and adding target
+   modules and module-child imports so lazy-exported attributes are
+   included, plus raw ``web`` data files for ``flet_web``.
+
+-  **Standalone:** Fix, the ``tzdata`` package data entry used ``dirs``
+   for ``zones``, so the time zone data files were not included. It now
+   uses ``patterns`` for ``zones``.
+
+-  **Standalone:** Added the ``tzdata.zoneinfo`` implicit dependency for
+   ``zoneinfo._common`` when the module is available, supporting the
+   zoneinfo fallback.
+
+-  **Standalone:** Extended Tkinter plugin Tcl/Tk library searches to
+   include ``/usr/local/lib/tcl...`` and ``/usr/local/lib/tk...`` paths
+   and ``/usr/local/lib`` as a library directory on non-Windows systems,
+   as used in manylinux containers.
+
+-  **Standalone:** Added support for ``itk`` configuration modules,
+   including the empty ``Configuration`` package directory and implicit
+   imports for ``itk.Configuration.*`` in standalone builds.
+
+-  **Standalone:** Added support for ``paddlepaddle-gpu`` NVIDIA DLLs on
+   Windows ``x86_64``, including sibling NVIDIA package directories
+   ``cublas``, ``cuda_nvrtc``, ``cuda_runtime``, ``cudnn``, ``cufft``,
+   ``curand``, ``cusolver``, ``cusparse``, and ``nvjitlink``.
+
 -  **Plugins:** Added the ``angle`` GLFW plugin package on Windows
    alongside the native ``nt`` plugins.
+
+-  **Plugins:** Fix, ``TorchHubPlugin`` string constant extraction used
+   the legacy ``ast.Str`` node, which is no longer compatible on Python
+   3.14. It now uses ``ast.Constant`` on Python 3.8 and later and
+   ``ast.Str`` only on older versions.
 
 New Features
 ============
@@ -1525,6 +1604,15 @@ Optimization
    count as exception-state access, and unpublished exception state is
    released only at return or loop exits leaving its scope.
 
+-  **Optimization:** Implemented ``importlib.metadata.entry_points``
+   lookup in the new ``Nuitka_ImportlibMetadata_EntryPoints`` runtime
+   helper, which walks ``sys.meta_path`` distribution finders, includes
+   compiled distribution metadata, deduplicates normalized distribution
+   names, and delegates filtering and return type to each Python
+   version's ``EntryPoints`` or ``SelectableGroups``. Calls are
+   generated directly with optional keyword parameter dictionaries, line
+   number updates, and dictionary cleanup.
+
 Anti-Bloat
 ==========
 
@@ -1608,6 +1696,14 @@ Anti-Bloat
    ``sqlalchemy.util.compat`` on Python 3.8 and later.
    ``fsspec.compression`` and ``urllib3`` now avoid importing
    ``backports.zstd`` when unavailable.
+
+-  **Packages:** Restricted the ``toga.platform``
+   ``get_platform_factory`` replacement to ``toga-core`` versions before
+   0.6, since newer versions use entry points.
+
+-  **Packages:** Replaced direct ``os.listdir`` probing in
+   ``itk.support.base`` with ``pkgutil.iter_modules`` enumeration of the
+   compiled ``itk.Configuration`` package in standalone builds.
 
 Organizational
 ==============
