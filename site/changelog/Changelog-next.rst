@@ -19,12 +19,11 @@ It currently covers changes up to version **4.5rc9**.
 
 .. note::
 
-   These are the draft release notes for the upcoming **Nuitka**
-   |NUITKA_VERSION_NEXT| release. A primary goal for this version is
-   initial support for ``ctypes`` based direct calls of C code, along
-   with further Python 3.15 and 3.16 support and optimization work.
-   Development is ongoing, and this documentation might lag slightly
-   behind the latest code changes.
+   These are the draft release notes for **Nuitka**
+   |NUITKA_VERSION_NEXT|. This release focuses on Python 3.15 and
+   initial Python 3.16 compatibility, further work on free-threaded
+   Python, improved optimization, standalone DLL builds, Clang C-level
+   profile-guided optimization, and package support.
 
 .. contents:: Table of Contents
    :depth: 1
@@ -211,12 +210,12 @@ Bug Fixes
    dropped nested expressions. Truth-capable temporaries are now used
    for void targets, and nested side effects are retained.
 
--  Fix, multi-pair dictionary displays on Python 3.5 and later inserted
-   pairs as they were evaluated instead of evaluating all keys and
-   values first like CPython, so hashing or a failing later pair could
-   observe a partially built dictionary. All keys and values are now
-   evaluated and staged first, with borrowed values protected and staged
-   references released on errors.
+-  Fix, dictionary displays with several explicit key-value pairs on
+   Python 3.5 and later could insert pairs before the remaining keys and
+   values had been evaluated, differing from CPython in the order of
+   hashing and exceptions. The keys and values in each group of explicit
+   pairs are now evaluated before insertion, with references protected
+   and released correctly on errors.
 
 -  Fix, set displays hashed and inserted elements as they were evaluated
    instead of evaluating all elements first like CPython. Elements are
@@ -333,10 +332,10 @@ Bug Fixes
    uses ``Await_Kind``, so C++ builds rejected the mismatched signature.
    The parameter type now matches the declaration.
 
--  Fix, optimizing an invalid ``type()`` call with two arguments into a
-   raised ``TypeError`` dropped the evaluation side effects of its
-   arguments. The argument side effects are now preserved before the
-   error is raised.
+-  Fix, optimizing a ``type()`` call with an invalid argument count into
+   a raised ``TypeError`` dropped the evaluation side effects of its
+   arguments. The arguments are now evaluated before the error is
+   raised.
 
 -  Fix, command batching measured command, environment, and argument
    sizes in characters, which underestimated the limit on POSIX for
@@ -444,13 +443,9 @@ Bug Fixes
    child onto its parent when the attribute is missing, matching
    CPython.
 
--  Fix, looking up a key in the ``sys.modules`` dictionary of a compiled
-   program did not resolve internal compiled module loader entries by
-   their runtime display name or loader-name alias unless an explicit
-   entry existed. Internal module lookup through
-   ``Nuitka_LookupSysModulesValue`` now checks display names and
-   aliases, while ignoring non-string keys, NUL bytes, lone surrogates,
-   and extension or internal entries that cannot be looked up this way.
+-  Fix, improved compatibility of optimized ``sys.modules`` lookups when
+   using dynamically computed module names. Ordinary dictionary behavior
+   is preserved for other keys.
 
 -  **Python 2:** Fix, the ``builtins`` hard import helper was emitted
    for Python 2, which has ``__builtin__`` instead, and the registry
@@ -717,14 +712,12 @@ Bug Fixes
    code is now captured once before formatting and raised through
    ``ctypes.WinError``.
 
--  **Windows:** Fix, WinLibs GCC 15.3.0 expands its default manifest
-   path without escaping spaces, breaking MinGW links in paths with
-   spaces or overridden GCC prefixes.
-   ``_workaroundMingwDefaultManifest`` copies ``default-manifest.o``
-   into a relative build directory and passes it through ``-B`` and the
-   object path, skips the workaround for clean paths on Python 3.8 and
-   later, reports manifest lookup failures, and rejects build or working
-   directories on different drives.
+-  **Windows:** Fix, WinLibs GCC 15.3.0 can fail to link executables
+   when its default manifest path contains spaces or its GCC prefix is
+   overridden. Nuitka now uses a build-local copy of the manifest object
+   when needed and reports manifest lookup failures explicitly,
+   including when the build and working directories are on different
+   drives.
 
 -  **macOS:** Fix, code signing a large standalone program could fail
    when the list of files exceeded the command line length limit, e.g.
@@ -775,13 +768,10 @@ Bug Fixes
    inputs. It now calls ``int()`` itself on fallback so error handling
    and accepted syntax match CPython.
 
--  **Compatibility:** Fix, internal module reloads did not preserve
-   ``sys.modules`` entries made by the module itself, and another thread
-   could reuse or unpublish loader state it did not own. Saved entries
-   now track the owning interpreter and module identity, are restored
-   only when ``sys.modules`` still refers to the loaded module, and
-   internal and extension reloads preserve replacements made during
-   execution.
+-  **Compatibility:** Fix, reloading compiled or extension modules could
+   undo replacements made by the modules themselves in ``sys.modules``.
+   The loader now preserves those replacements and associates saved
+   module state with the correct interpreter and module.
 
 -  **Compatibility:** Fix, zero-argument ``super()`` in contraction
    scopes checked the ``__class__`` cell before resolving the object
@@ -829,8 +819,7 @@ Bug Fixes
    modules as packages. Package ``__init__`` candidates and module
    candidates are now matched separately by suffix priority, installed
    extension modules are registered with the correct package attributes
-   and paths, and saved internal module entries include their module
-   pointer so fallback matching cannot select an unrelated module.
+   and paths, and fallback matching respects module identity.
 
 -  **Compatibility:** Fix, Python 2 ``int()`` and ``long()`` with an
    explicit base did not match CPython for float bases, bases outside
@@ -897,22 +886,17 @@ Bug Fixes
    semantics, and set add/update and dictionary update operations are
    marked as potentially raising.
 
--  **Module:** Fix, internal module loading and ``find_spec`` mishandled
-   loader state: loader objects were shared so ``load_module`` and
-   ``is_package`` could resolve the wrong entry, reloading internal
-   modules lacked lock and state checks, and failed imports could remove
-   them from ``sys.modules``. Loader objects are now per entry, internal
-   module reloads are guarded, failed imports preserve state, relative
-   names in ``find_spec`` resolve against the package, and the loader
-   exposes its module root leaf.
+-  **Module:** Fix, shared loader objects could cause ``load_module``
+   and ``is_package`` to resolve the wrong module. Loader state is now
+   tracked per module, reload and failed import handling preserve the
+   correct state, and relative names in ``find_spec`` are resolved
+   against the package.
 
--  **Module:** Fix, extension and internal module loading state was
-   inconsistent during reentrant single-phase initialization, and
-   multi-phase extension modules were not published in ``sys.modules``
-   before execution. Extension module state now stays consistent on
-   reentrant loads, the real module is published before multi-phase
-   execution, and internal modules are tracked in a saved
-   ``sys.modules`` mapping and restored correctly when unloading.
+-  **Module:** Fix, reentrant single-phase extension module
+   initialization could leave the loader state inconsistent, and
+   multi-phase extension modules were not registered in ``sys.modules``
+   before execution. The loader now preserves consistent module state
+   during loading and unloading.
 
 -  **NoGIL:** Fix, free-threaded Python builds running with the GIL
    enabled at runtime were still treated as no-GIL in several builtin
@@ -1097,11 +1081,10 @@ Bug Fixes
    include root, keeping compiler paths stable without changing which
    cached headers are read.
 
--  **Scons:** Fix, ``c23_embed`` resource mode failed with Clang,
-   ClangCL, and Zig when a constant blob started with BOM bytes that
-   Clang rejects in ``#embed`` resources. A harmless byte is now
-   prepended to a copy and skipped with ``clang::offset(1)``, while the
-   checksum is still computed from the original blob.
+-  **Scons:** Fix, Clang-based compilers (including ClangCL and Zig)
+   could reject constant blobs beginning with BOM bytes in ``c23_embed``
+   resource mode. A workaround preserves the original embedded data and
+   its checksum.
 
 -  **UI:** Fix, ``--project`` builds failing to import ``uv_build`` only
    reported that it was not installed. The error now includes the
@@ -1143,9 +1126,9 @@ Bug Fixes
    exception masks. It now uses ``fedisableexcept(FE_OVERFLOW)``,
    preserving the other masks.
 
--  **FreeBSD:** Fix, path decoding aborted when creating a ``UTF-8``
-   locale failed on macOS, FreeBSD, and NetBSD. It now falls back to
-   ``C.UTF-8`` and ``en_US.UTF-8`` before aborting.
+-  **macOS/BSD:** Fix, path decoding aborted when creating a ``UTF-8``
+   locale failed on macOS, FreeBSD, and NetBSD. It now also tries
+   ``C.UTF-8`` and ``en_US.UTF-8`` before reporting a failure.
 
 Package Support
 ===============
@@ -1227,36 +1210,33 @@ Package Support
    ``OpenGL.Tk`` backends, so OpenGL 4 declaration lookups work in
    standalone builds.
 
--  **Standalone:** Added support for ``toga-core`` 0.6 and later backend
-   entry points, resolving installed backend entry point modules into
-   generated implicit imports for ``toga.platform``.
+-  **Standalone:** Added support for backend discovery via entry points
+   in ``toga-core`` 0.6 and later. The previous platform factory
+   replacement remains limited to older versions.
 
--  **Standalone:** Added support for ``WebView2`` runtime files on
-   Windows, including the ``Microsoft.Web.WebView2.Core.dll`` and
-   ``Microsoft.Web.WebView2.WinForms.dll`` data files and matching
-   ``WebView2Loader`` DLLs for ``x86``, ``x86_64``, and ``arm64``.
+-  **Standalone:** Added support for Microsoft WebView2 runtime files on
+   Windows, including the Core and WinForms managed assemblies as data
+   files and the native ``WebView2Loader`` DLL for the target
+   architecture (``x86``, ``x86_64``, or ``arm64``).
 
--  **Standalone:** Added support for ``flet`` lazy exports, querying
-   Flet's public ``_LAZY`` export mapping at runtime and adding target
-   modules and module-child imports so lazy-exported attributes are
-   included, plus raw ``web`` data files for ``flet_web``.
+-  **Standalone:** Added support for lazy exports in ``flet``, so the
+   modules needed for dynamically imported attributes are included. Also
+   included the ``web`` data directory of ``flet_web``.
 
--  **Standalone:** Fix, the ``tzdata`` package data entry used ``dirs``
-   for ``zones``, so the time zone data files were not included. It now
-   uses ``patterns`` for ``zones``.
-
--  **Standalone:** Added the ``tzdata.zoneinfo`` implicit dependency for
-   ``zoneinfo._common`` when the module is available, supporting the
-   zoneinfo fallback.
+-  **Standalone:** Fixed the inclusion of the ``zones`` data file from
+   ``tzdata`` and added the missing dependency on ``tzdata.zoneinfo``
+   when available. This supports the ``zoneinfo`` fallback on systems
+   without the corresponding system time zone database.
 
 -  **Standalone:** Extended Tkinter plugin Tcl/Tk library searches to
    include ``/usr/local/lib/tcl...`` and ``/usr/local/lib/tk...`` paths
    and ``/usr/local/lib`` as a library directory on non-Windows systems,
    as used in manylinux containers.
 
--  **Standalone:** Added support for ``itk`` configuration modules,
-   including the empty ``Configuration`` package directory and implicit
-   imports for ``itk.Configuration.*`` in standalone builds.
+-  **Standalone:** Fixed discovery and inclusion of ``itk``
+   configuration modules. Compiled configuration modules can now be
+   enumerated through their importer instead of relying on the presence
+   of their Python source files.
 
 -  **Standalone:** Added support for ``paddlepaddle-gpu`` NVIDIA DLLs on
    Windows ``x86_64``, including sibling NVIDIA package directories
@@ -1315,11 +1295,11 @@ New Features
    ``/opt/python/cpX.Y...`` interpreter layout including free-threaded
    ``t`` ABIs, with container family specific version validation.
 
--  **Python 3.16:** Added support for the ``??`` None-coalescing
-   operator. Operands are evaluated from left to right and the first
-   value that is not ``None`` is returned by identity without truth
-   testing or repeated evaluation, implemented by reformulating the
-   ``Coalesce`` boolean operation through a temporary outline value.
+-  **Python 3.16:** Added experimental support for the ``??``
+   None-coalescing operator in the Python 3.16 prerelease series.
+   Operands are evaluated from left to right and the first value that is
+   not ``None`` is returned by identity, without truth testing or
+   repeated evaluation.
 
    .. code:: python
 
@@ -1424,15 +1404,13 @@ Optimization
    again, while preserving import argument side effects and routing
    import code generation through the helper API.
 
--  **Optimization:** Module lookup now checks the internal module flag
-   before comparing loader entry names, skipping comparisons for entries
-   that cannot match.
+-  **Optimization:** Module lookup skips loader entries that cannot
+   match before comparing module names.
 
 -  **Optimization:** Added ``importlib.util`` as a hard import and
    specialized ``importlib.util.find_spec`` calls for compiled modules
-   through ``Nuitka_FindSpec``, using loader entries for module specs,
-   supporting relative names and internal modules, and falling back to
-   ``importlib.util.find_spec`` otherwise.
+   using the loader to obtain module specs and supporting relative
+   names, with a fallback to ``importlib.util.find_spec`` when needed.
 
 -  **Scons:** Added Windows loader hardening flags for dependent load
    paths, NX compatibility, dynamic base, high-entropy VA, and
@@ -1563,10 +1541,11 @@ Optimization
 
 -  **Optimization:** Package configuration files are now read by a
    generated parser for the YAML subset they use instead of PyYAML, with
-   module entries parsed lazily when accessed, making typical
-   compilation about 37% faster than PyYAML with the C extension. Inline
-   PyYAML copies were removed, and general YAML files now use PyYAML
-   from the private pip space.
+   module entries parsed lazily when accessed. Configuration loading was
+   about 37% faster than with PyYAML's C extension in a typical
+   compilation. The bundled copy of PyYAML was removed; tools that
+   handle general YAML files use PyYAML from an isolated tool
+   environment.
 
 -  **Optimization:** Precomputed the ``builtin_exception_specs`` mapping
    from ``builtin_exception_names`` and reused it in
@@ -1604,14 +1583,10 @@ Optimization
    count as exception-state access, and unpublished exception state is
    released only at return or loop exits leaving its scope.
 
--  **Optimization:** Implemented ``importlib.metadata.entry_points``
-   lookup in the new ``Nuitka_ImportlibMetadata_EntryPoints`` runtime
-   helper, which walks ``sys.meta_path`` distribution finders, includes
-   compiled distribution metadata, deduplicates normalized distribution
-   names, and delegates filtering and return type to each Python
-   version's ``EntryPoints`` or ``SelectableGroups``. Calls are
-   generated directly with optional keyword parameter dictionaries, line
-   number updates, and dictionary cleanup.
+-  **Optimization:** Specialized ``importlib.metadata.entry_points()``
+   lookup respects distribution finders, includes compiled package
+   metadata, deduplicates normalized distribution names, and preserves
+   the filtering and return types of the Python version in use.
 
 Anti-Bloat
 ==========
@@ -1696,14 +1671,6 @@ Anti-Bloat
    ``sqlalchemy.util.compat`` on Python 3.8 and later.
    ``fsspec.compression`` and ``urllib3`` now avoid importing
    ``backports.zstd`` when unavailable.
-
--  **Packages:** Restricted the ``toga.platform``
-   ``get_platform_factory`` replacement to ``toga-core`` versions before
-   0.6, since newer versions use entry points.
-
--  **Packages:** Replaced direct ``os.listdir`` probing in
-   ``itk.support.base`` with ``pkgutil.iter_modules`` enumeration of the
-   compiled ``itk.Configuration`` package in standalone builds.
 
 Organizational
 ==============
@@ -1791,9 +1758,8 @@ Organizational
    and Zed, and Zed tasks and a cross-platform tool wrapper were added.
 
 -  **Quality:** Fixed copyright attribution paths for moved and removed
-   files, corrected the doubled slash for ``OptionsNannyPlugin.py``,
-   added ``nuitka-vmprotect-keygen`` to the plain files list, and
-   applied the resulting headers to the affected files.
+   files, corrected path names, and applied the resulting headers to the
+   affected files.
 
 -  **Quality:** Removed the unused ``--not-installed-is-no-error``
    option and version check from the ``pyright`` checker, since no
@@ -2058,7 +2024,12 @@ Cleanups
 Summary
 =======
 
-This release is currently under active development and is not yet
-feature-complete.
+This release continues the work on newer Python versions and
+free-threaded CPython while improving compatibility with CPython across
+all supported Python versions. Reworked standalone DLL mode and Clang
+C-level PGO are major additions. Faster package configuration loading,
+function calls, and many smaller compiler optimizations improve both
+compilation and generated code. Package support and dependency handling
+also received numerous corrections.
 
 .. include:: ../dynamic.inc
