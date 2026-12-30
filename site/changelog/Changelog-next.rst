@@ -217,6 +217,22 @@ Bug Fixes
    pairs are now evaluated before insertion, with references protected
    and released correctly on errors.
 
+   For example, both keys must be evaluated before the first key is
+   hashed.
+
+   .. code:: python
+
+      class Key:
+          def __init__(self, value):
+              self.value = value
+              print("evaluate", value)
+
+          def __hash__(self):
+              print("hash", self.value)
+              return self.value
+
+      result = {Key(1): "a", Key(2): "b"}
+
 -  Fix, set displays hashed and inserted elements as they were evaluated
    instead of evaluating all elements first like CPython. Elements are
    now staged before hashing, borrowed elements are protected against
@@ -337,6 +353,13 @@ Bug Fixes
    arguments. The arguments are now evaluated before the error is
    raised.
 
+   For example, the argument evaluation must still print before the
+   invalid call raises ``TypeError``.
+
+   .. code:: python
+
+      type(print("evaluated"), 42)
+
 -  Fix, command batching measured command, environment, and argument
    sizes in characters, which underestimated the limit on POSIX for
    non-ASCII paths. Sizes now use filesystem-encoded byte counts on
@@ -446,6 +469,9 @@ Bug Fixes
 -  Fix, improved compatibility of optimized ``sys.modules`` lookups when
    using dynamically computed module names. Ordinary dictionary behavior
    is preserved for other keys.
+
+-  Fix, duplicate keyword errors are reported properly in optimized
+   builds instead of asserting.
 
 -  **Python 2:** Fix, the ``builtins`` hard import helper was emitted
    for Python 2, which has ``__builtin__`` instead, and the registry
@@ -600,20 +626,6 @@ Bug Fixes
    ``DELETE_DEREF`` opcode and lacked opcode 116 after the Python 3.16
    opcode changes. The table now follows the new opcode layout.
 
--  **Standalone:** Fix, platform-specific standard library support
-   modules were auto-included on unrelated platforms, such as
-   ``_osx_support`` on Linux or ``_android_support`` on desktop systems.
-   They are now excluded unless targeting macOS/iOS, Android, or AIX as
-   appropriate.
-
--  **Standalone:** Excluded the ``trace``, ``sysconfig``,
-   ``_aix_support``, and ``_osx_support`` standard library modules from
-   automatic inclusion, since they are only needed when explicitly used.
-
--  **Standalone:** Excluded the optional ``_datetime`` accelerator from
-   standard library auto-inclusion, like ``_bisect`` and ``_heapq``,
-   since ``datetime`` imports it when needed.
-
 -  **Standalone:** Fix, ``patchelf`` 0.18.0 is known to corrupt some
    small ELF shared libraries and is now rejected for standalone RPATH
    changes. Nuitka tries an alternative or downloaded ``patchelf``, and
@@ -718,6 +730,11 @@ Bug Fixes
    when needed and reports manifest lookup failures explicitly,
    including when the build and working directories are on different
    drives.
+
+-  **Windows:** Fix, temporary build targets now use a sanitized ASCII
+   result stem when safe, so PE export-directory DLL names and PDB
+   references match the final binary name instead of embedding
+   ``_nuitka_temp``, falling back for reserved or non-ASCII names.
 
 -  **macOS:** Fix, code signing a large standalone program could fail
    when the list of files exceeded the command line length limit, e.g.
@@ -1105,12 +1122,6 @@ Bug Fixes
    missing ``sys.__stdout__``, and the SCons subprocess routes missing
    stdout or stderr to the null output device.
 
--  **Watch:** Fix, Nuitka-Watch could select a Python installation
-   without ``pipenv``, especially under Anaconda, and failed later. It
-   now always requires ``pipenv`` for watched Python installations and
-   reports an actionable error telling how to install it or adjust
-   ``PATH`` when none is found.
-
 -  **Zig:** Fix, Zig builds defaulted to the native CPU model, making
    binaries require host CPU features. They now default to ``baseline``
    and pass the target architecture to the link step; GCC and Clang
@@ -1132,6 +1143,10 @@ Bug Fixes
 
 Package Support
 ===============
+
+-  Fixed the ``psutil`` platform constant replacements turning boolean
+   flags such as ``psutil.LINUX`` and ``psutil.MACOS`` into integers.
+   (Fixed in 4.4.1 already.)
 
 -  **Standalone:** Added the missing implicit imports of ``asyncio``,
    ``gi._signature``, and ``gi.docstring`` for ``gi._gi``, so these
@@ -1170,7 +1185,7 @@ Package Support
    ``bin/lib_lightgbm*`` for the ``lightgbm`` package, so both library
    layouts are included.
 
--  **Qt:** Avoided including unused Qt QML data files when a QML
+-  **Standalone:** Avoided including unused Qt QML data files when a QML
    module's ``prefer`` points into embedded resources and its plugin DLL
    already provides the QML, JavaScript, and asset files, while keeping
    ``qmldir``; designer assets and Qt Creator metadata such as
@@ -1251,6 +1266,30 @@ Package Support
    3.14. It now uses ``ast.Constant`` on Python 3.8 and later and
    ``ast.Str`` only on older versions.
 
+-  **Standalone:** Improved ``PySide6`` handling by disabling Qt logging
+   unless Qt plugin debugging is enabled, avoiding Shiboken's
+   ``files.dir`` probing and repeated ``inspect.getsource`` calls for
+   compiled modules, and running the plugin test in isolated mode.
+
+-  Added replacements for the TensorFlow, JAX, and NumPy distribution
+   backends of ``tensorflow_probability`` so copying a compiled
+   distribution method calls ``clone()`` instead of
+   ``types.FunctionType()``.
+
+-  Extended the ``xgboost`` cleanup workaround to also disable
+   ``_LIB.XGDMatrixFree`` calls like the existing booster cleanup
+   handling.
+
+-  Fixed the ``scipy`` ``suppress_warnings`` replacements to use
+   ``contextlib.contextmanager`` instead of the nonexistent
+   ``contextmanager`` module, updating configuration checksums.
+
+-  Fixed the ``dask-ml`` distribution name lookups and
+   ``dask_ml._compat`` replacement.
+
+-  **Standalone:** Moved implicit imports from ``dask.dataframe`` to the
+   ``pyarrow`` modules that need them.
+
 New Features
 ============
 
@@ -1268,6 +1307,12 @@ New Features
    fork_only)`` for native hosts without CPython headers, supports host
    threads and multiprocessing via ``fork_only``, and exposes
    ``__compiled__.dll`` and ``__compiled__.dll_filename``.
+
+   For example, generate both C and Rust host bindings for a script:
+
+   .. code:: bash
+
+      python -m nuitka --mode=dll --dll-header-language=C,rust app.py
 
 -  **Plugins:** Package configuration ``when`` expressions now expose
    the platform identifiers ``posix``, ``bsd``, ``freebsd``,
@@ -1329,14 +1374,6 @@ New Features
    when multimedia plugins are included without using the module,
    suggesting omitting the family.
 
--  **Watch:** Added caching for shared ``pipenv`` virtual environments,
-   keyed by lock file contents and interpreter identity, so cases with
-   the same lock and Python reuse a complete virtual environment. Pipenv
-   runs isolate environment variables, failed syncs retry once in a
-   fresh virtualenv, lock files are resolved in temporary environments,
-   and compilation runs with the cached environment; ``--reset-pipenv``
-   recreates each shared environment once per Watch run.
-
 -  **UI:** Improved terminal message wrapping and error formatting.
    Prose paragraphs now reflow using the actual stream or file
    descriptor width while preserving paragraph breaks and unbroken URLs
@@ -1350,6 +1387,35 @@ New Features
    exit, using the new ``getAvailableContainerNames`` helper. Plugin
    container hooks are now exposed through ``Hooks`` and the plugin base
    API.
+
+-  **Plugins:** Added opt-in lazy imports via the new ``lazy-imports``
+   package configuration section, schema, and YAML validation. Matching
+   unconditional top-level imports in compiled modules are deferred
+   until first use, with support for aliases, from-imports, relative
+   imports, builtin shadowing, and excluded imports. The configuration
+   requires absolute module names and rejects invalid plugin-provided
+   targets with actionable errors. For example, a user package
+   configuration for an application that only uses ``json`` in selected
+   code paths can contain:
+
+   .. code:: yaml
+
+      - module-name: 'myapp'
+        anti-bloat:
+          - description: 'defer optional JSON import'
+            lazy-imports:
+              - 'json'
+
+   With a matching top-level ``import json``, the import is deferred
+   until the binding is first used.
+
+-  **Windows:** Added loader hardening flags for dependent load paths,
+   NX compatibility, dynamic base, high-entropy VA, and terminal-server
+   awareness.
+
+-  **Scons:** Enabled RELRO and immediate binding for ELF builds,
+   ``_FORTIFY_SOURCE`` in debug builds, and Control Flow Guard exception
+   handling with full CF protection.
 
 Optimization
 ============
@@ -1376,11 +1442,6 @@ Optimization
    variants, reusing the other variant when resolution does not change
    the path and avoiding repeated short-path resolution.
 
--  **PySide6:** Improved standalone handling by disabling Qt logging
-   unless Qt plugin debugging is enabled, avoiding Shiboken's
-   ``files.dir`` probing and repeated ``inspect.getsource`` calls for
-   compiled modules, and running the plugin test in isolated mode.
-
 -  **Optimization:** Added ``Nuitka_PyUnicode_FromObject``,
    ``Nuitka_Unicode_FindChar``, and ``Nuitka_Unicode_Substring``, which
    ready legacy strings and copy directly from PEP 393 representations;
@@ -1392,6 +1453,15 @@ Optimization
    ``bytes`` arguments at compile time, with an ``OS_FSPATH`` helper
    matching ``PyOS_FSPath`` errors including Python 3.13 ``__fspath__ =
    None`` handling.
+
+   For example, the call with a constant string can be folded at compile
+   time.
+
+   .. code:: python
+
+      import os
+
+      path = os.fspath("data.txt")
 
 -  **Optimization:** Locals dictionary escaping now marks only local
    variables of the scope whose dictionary escaped, instead of every
@@ -1412,41 +1482,13 @@ Optimization
    using the loader to obtain module specs and supporting relative
    names, with a fallback to ``importlib.util.find_spec`` when needed.
 
--  **Scons:** Added Windows loader hardening flags for dependent load
-   paths, NX compatibility, dynamic base, high-entropy VA, and
-   terminal-server awareness, and enabled clang-cl ThinLTO, dead-code
-   elimination, reproducible timestamps, and version-aware
-   import-library handling for MSVC and MinGW.
-
--  **Optimization:** Temporary build targets now use a sanitized ASCII
-   result stem when safe, so PE export-directory DLL names and PDB
-   references match the final binary name instead of embedding
-   ``_nuitka_temp``, falling back for reserved or non-ASCII names.
-
--  **Scons:** ELF builds now use function and data sections, RELRO,
-   immediate binding, and section garbage collection, with
-   ``-fno-ident``, ``-fno-semantic-interposition``, and ``-fno-plt``
-   where supported; MSVC and ClangCL compile reproducibly with
-   ``/Brepro``, debug builds enable ``_FORTIFY_SOURCE``, macOS dead
-   stripping is enabled, full CF protection enables Control Flow Guard
-   exception handling, and ELF build IDs are dropped.
-
 -  **Python 3.7+:** Added ``ctypes._aix`` as a hard import with matching
    helper guards for Python 3.7 and later.
-
--  **Packages:** Removed the anti-bloat rules that avoided the optional
-   built-in accelerators of ``bisect``, ``datetime``, and ``heapq``,
-   since the performance loss was not worth the size savings.
 
 -  **Scons:** Linux Clang builds now detect a usable ``ld.lld`` or
    ``LLVMgold.so`` linker before automatic LTO, using ThinLTO with
    ``--ld-path`` and ``-flto-jobs`` and disabling LTO for old Clang or
    missing compatible linkers.
-
--  **Optimization:** The Linux and macOS Python build scripts now
-   compile release Python with ``-fno-asynchronous-unwind-tables`` and
-   ``-fno-unwind-tables``, while debug builds keep frame pointers and
-   unwind tables for reliable C backtraces.
 
 -  **Optimization:** Stripped GCC, Clang, and Zig builds now compile
    without unwind tables and discard residual ``.eh_frame`` and
@@ -1455,12 +1497,6 @@ Optimization
    Mach-O ``__eh_frame`` and ``__unwind_info`` sections are removed with
    ``llvm-objcopy`` during post-processing, including the onefile
    bootstrap, with a warning when it is unavailable.
-
--  **Imports:** Added opt-in lazy imports via the new ``lazy-imports``
-   package configuration section, schema, and YAML validation. Matching
-   unconditional top-level imports in compiled modules are deferred
-   until first use, with support for aliases, from-imports, relative
-   imports, builtin shadowing, and excluded imports.
 
 -  **Optimization:** Large constant results of string padding,
    expansion, replacement, join, translate, and ``str.format``
@@ -1476,9 +1512,7 @@ Optimization
    values initialization.
 
 -  **Optimization:** Keyword argument handling now skips redundant key
-   type and duplicate checks for exact unicode dictionaries, and
-   duplicate keyword errors are reported properly in optimized builds
-   instead of asserting.
+   type and duplicate checks for exact unicode dictionaries.
 
 -  **Optimization:** The guaranteed runtime GIL setting is now cached in
    global compiler state during option parsing and reused for module
@@ -1506,6 +1540,19 @@ Optimization
    truth test through ``__bool__`` for negated conditions on Python 3.7
    and later, and preserving CPython's branch truth-test line
    attribution on Python 3.8 through 3.11.
+
+   For example, the user-defined truth test must run only once in the
+   following condition on the affected Python versions.
+
+   .. code:: python
+
+      class Probe:
+          def __bool__(self):
+              print("truth test")
+              return False
+
+      if not (Probe() and True):
+          print("branch taken")
 
 -  **Optimization:** Compressed trailing alphabetic string sequences in
    the constants blob, encoding runs such as ``"a"``, ``"b"``, ... with
@@ -1588,25 +1635,33 @@ Optimization
    metadata, deduplicates normalized distribution names, and preserves
    the filtering and return types of the Python version in use.
 
+-  **Scons:** Enabled clang-cl ThinLTO, dead-code elimination,
+   reproducible timestamps, and version-aware import-library handling
+   for MSVC and MinGW.
+
+-  **Scons:** ELF builds now use function and data sections and section
+   garbage collection, with ``-fno-ident``,
+   ``-fno-semantic-interposition``, and ``-fno-plt`` where supported.
+   MSVC and ClangCL compile reproducibly with ``/Brepro``, macOS dead
+   stripping is enabled, and ELF build IDs are dropped.
+
 Anti-Bloat
 ==========
 
--  **Packages:** Avoided the unused ``sysconfig`` import in ``ctypes``
-   on Python 3.13 and 3.14, except on Android and POSIX Windows where it
-   is needed to locate the dynamically linked libpython, so platforms
-   with direct libpython access no longer include ``sysconfig`` through
-   ``ctypes``. (Fixed in 4.4.1 already.)
+-  Avoided the unused ``sysconfig`` import in ``ctypes`` on Python 3.13
+   and 3.14, except on Android and POSIX Windows where it is needed to
+   locate the dynamically linked libpython, so platforms with direct
+   libpython access no longer include ``sysconfig`` through ``ctypes``.
+   (Fixed in 4.4.1 already.)
 
--  **Packages:** Avoided the lazy ``sysconfig`` import in ``ctypes`` on
-   Python 3.15 and later, except on Android and POSIX Windows, avoiding
+-  Avoided the lazy ``sysconfig`` import in ``ctypes`` on Python 3.15
+   and later, except on Android and POSIX Windows, avoiding
    ``sysconfig`` distribution scans in standalone builds. (Fixed in
    4.4.1 already.)
 
--  **Packages:** Fixed the ``psutil`` platform constant replacements
-   turning boolean flags such as ``psutil.LINUX`` and ``psutil.MACOS``
-   into integers, and avoided auto-following the implementations of
-   other platforms, e.g. ``psutil._pswindows`` on Linux, so standalone
-   builds only include the matching backend. (Fixed in 4.4.1 already.)
+-  Avoided auto-following ``psutil`` implementations of other platforms,
+   e.g. ``psutil._pswindows`` on Linux, so standalone builds only
+   include the matching backend. (Fixed in 4.4.1 already.)
 
 -  **Anti-Bloat:** Fixed ``no-auto-follow`` rule precedence so user
    configuration overrides standard configuration, then the most
@@ -1614,36 +1669,15 @@ Anti-Bloat
    namespace, with ``allow`` overriding only lower precedence rules;
    earlier matching entries no longer always win.
 
--  **Dask:** Fixed the ``dask-ml`` distribution name lookups and
-   ``dask_ml._compat`` replacement, restricted the ``fsspec`` and
-   ``joblib`` Dask replacements to builds with ``use_dask`` and an
-   available ``distributed`` module while avoiding Python 3-only ``raise
-   ... from None`` syntax, and moved pyarrow implicit imports from
-   ``dask.dataframe`` to the ``pyarrow`` modules that need them.
-
--  **Packages:** Avoided auto-following the optional remote filesystem
-   backends of ``pyarrow.fs`` (``pyarrow._azurefs``, ``pyarrow._gcsfs``,
+-  Avoided auto-following the optional remote filesystem backends of
+   ``pyarrow.fs`` (``pyarrow._azurefs``, ``pyarrow._gcsfs``,
    ``pyarrow._hdfs``, and ``pyarrow._s3fs``), with messages explaining
    how to include them explicitly.
 
--  **Packages:** Fixed the ``scipy`` ``suppress_warnings`` replacements
-   to use ``contextlib.contextmanager`` instead of the nonexistent
-   ``contextmanager`` module, updating configuration checksums.
-
--  **Packages:** Updated the docscrape anti-bloat rules for ``pyarrow``,
-   ``scipy``, ``seaborn``, and ``sklearn``, removing the obsolete MSVC
-   workaround replacement, allowing ``pydoc`` usage for ``scipy`` and
-   ``seaborn``, and adding the ``sklearn.externals._numpydoc.docscrape``
-   rule.
-
--  **Packages:** Extended the ``xgboost`` cleanup workaround to also
-   disable ``_LIB.XGDMatrixFree`` calls like the existing booster
-   cleanup handling.
-
--  **Anti-Bloat:** Validated ``lazy-imports`` package configuration
-   values as lists of absolute module names and rejected invalid
-   plugin-provided lazy import targets with actionable errors instead of
-   accepting malformed entries.
+-  Updated the docscrape anti-bloat rules for ``pyarrow``, ``scipy``,
+   ``seaborn``, and ``sklearn``, removing the obsolete MSVC workaround
+   replacement, allowing ``pydoc`` usage for ``scipy`` and ``seaborn``,
+   and adding the ``sklearn.externals._numpydoc.docscrape`` rule.
 
 -  **Anti-Bloat:** Fix, an error in anti-bloat ``context`` code aborted
    compilation for the package. The failure is now warned about and only
@@ -1652,16 +1686,11 @@ Anti-Bloat
    vetoes bytecode caching for modules whose source transforms may be
    incomplete.
 
--  **Packages:** Added replacements for the TensorFlow, JAX, and NumPy
-   distribution backends of ``tensorflow_probability`` so copying a
-   compiled distribution method calls ``clone()`` instead of
-   ``types.FunctionType()``.
+-  Changed the ``pandas`` testing removal replacement to delete ``from
+   pandas import testing`` lines instead of assigning ``testing =
+   None``.
 
--  **Packages:** Changed the ``pandas`` testing removal replacement to
-   delete ``from pandas import testing`` lines instead of assigning
-   ``testing = None``.
-
--  **Packages:** Avoided auto-following optional dependencies in package
+-  Avoided auto-following optional dependencies in package
    configurations where fallbacks exist: ``typing_extensions`` for
    ``imgui_bundle``, ``numba``, ``numpy``, ``pathspec``, ``pygame``,
    ``scipy``, and ``xarray``; ``packaging`` for ``PIL``; ``tomli`` for
@@ -1671,6 +1700,28 @@ Anti-Bloat
    ``sqlalchemy.util.compat`` on Python 3.8 and later.
    ``fsspec.compression`` and ``urllib3`` now avoid importing
    ``backports.zstd`` when unavailable.
+
+-  Restricted the ``fsspec`` and ``joblib`` Dask replacements to builds
+   with ``use_dask`` and an available ``distributed`` module, while
+   avoiding Python 3-only ``raise ... from None`` syntax.
+
+-  **Standalone:** Fix, platform-specific standard library support
+   modules were auto-included on unrelated platforms, such as
+   ``_osx_support`` on Linux or ``_android_support`` on desktop systems.
+   They are now excluded unless targeting macOS/iOS, Android, or AIX as
+   appropriate.
+
+-  **Standalone:** Excluded the ``trace``, ``sysconfig``,
+   ``_aix_support``, and ``_osx_support`` standard library modules from
+   automatic inclusion, since they are only needed when explicitly used.
+
+-  **Standalone:** Excluded the optional ``_datetime`` accelerator from
+   standard library auto-inclusion, like ``_bisect`` and ``_heapq``,
+   since ``datetime`` imports it when needed.
+
+-  Removed the anti-bloat rules that avoided the optional built-in
+   accelerators of ``bisect``, ``datetime``, and ``heapq``, since the
+   performance loss was not worth the size savings.
 
 Organizational
 ==============
@@ -1856,6 +1907,25 @@ Organizational
    Developer Manual, including the CRC32 and timestamp-based metadata
    checks, their performance purpose, and the non-security trust
    assumptions.
+
+-  **Project:** The Linux and macOS Python build scripts now compile
+   release Python with ``-fno-asynchronous-unwind-tables`` and
+   ``-fno-unwind-tables``, while debug builds keep frame pointers and
+   unwind tables for reliable C backtraces.
+
+-  **Watch:** Fix, Nuitka-Watch could select a Python installation
+   without ``pipenv``, especially under Anaconda, and failed later. It
+   now always requires ``pipenv`` for watched Python installations and
+   reports an actionable error telling how to install it or adjust
+   ``PATH`` when none is found.
+
+-  **Watch:** Added caching for shared ``pipenv`` virtual environments,
+   keyed by lock file contents and interpreter identity, so cases with
+   the same lock and Python reuse a complete virtual environment. Pipenv
+   runs isolate environment variables, failed syncs retry once in a
+   fresh virtualenv, lock files are resolved in temporary environments,
+   and compilation runs with the cached environment; ``--reset-pipenv``
+   recreates each shared environment once per Watch run.
 
 Tests
 =====
