@@ -11,7 +11,7 @@ This document outlines the changes for the upcoming **Nuitka**
 includes details on hot-fixes applied to the current stable release,
 |NUITKA_VERSION|.
 
-It currently covers changes up to version **4.5rc6**.
+It currently covers changes up to version **4.5rc7**.
 
 **************************************************
  **Nuitka** Release |NUITKA_VERSION_NEXT| (Draft)
@@ -351,6 +351,62 @@ Bug Fixes
    arbitrary callables with CPython-compatible implicit ``__class__``
    and first-argument handling.
 
+-  Fix, cached frames from compiled modules were reused by a new module
+   object with a different globals dictionary, e.g. when a module was
+   removed from ``sys.modules`` and executed again.
+   ``Nuitka_FrameCache_Take`` now receives the current module dictionary
+   and rejects a cached frame whose globals differ, checking
+   ``f_globals`` before Python 3.11 and
+   ``m_interpreter_frame.f_globals`` afterward.
+
+-  Fix, uncached compiled frames were not released on normal return and
+   exception exits because cleanup only called
+   ``Nuitka_FrameCache_Return`` or ``Nuitka_FrameCache_DropCall`` for
+   cached frames. Uncached frame identifiers now receive ``Py_DECREF()``
+   on normal, return, and exception paths, while cached frames remain
+   managed by the frame cache helpers.
+
+-  Fix, builtin exception constructors such as ``OSError`` and Unicode
+   codec errors that can invoke user code, e.g. through ``__index__``,
+   or raise during creation were modeled as non-raising nodes, so
+   argument side effects and exception exits could be missed by
+   optimization. They are now classified in
+   ``builtin_exception_constructor_raises`` and use the new
+   ``ExpressionBuiltinMakeExceptionMayRaise`` node, with exception
+   normalization and raising code updated, and every builtin exception
+   name is now explicitly classified.
+
+-  Fix, checking whether an exception class is a simple
+   ``BaseException`` extension instantiated it without arguments through
+   ``sys.getsizeof()``, which failed for exception types that require
+   arguments, and recursively scanned base classes. The check now uses
+   ``issubclass()`` and ``__basicsize__`` against ``BaseException``
+   without instantiating it.
+
+-  Fix, assignment, deletion, cloning, and ``dill`` restoration of the
+   writable ``__module__`` attribute of compiled functions did not
+   preserve its value independently of the owning module. The value is
+   now stored in ``m_module_name``, preserved across clearing and
+   ``dill`` restoration including older serialized function
+   dictionaries, and accepted as an optional module name argument by the
+   ``_create_compiled_function`` helper.
+
+-  Fix, retry warning formatting failed when an ``OSError`` had a
+   non-numeric ``errno``, and error messages containing percent signs
+   could break interpolation. Non-integer ``errno`` values are now
+   handled like other exceptions, ``errno.ETIMEDOUT`` and
+   ``errno.EACCES`` replace hard-coded error numbers, and retry log
+   messages use mapping-based formatting.
+
+-  Fix, generated C code for big integer constants could emit invalid C
+   long literals at boundary values and set the C long component of
+   ``nuitka_ilong`` even when the value did not fit. Constants are now
+   validated with ``isTargetValidCLongValue``, ``LONG_MIN`` is emitted
+   when the negated value is not representable as a C long, and the C
+   long component is only set when the constant fits, preserving big
+   integer values. Boundary coverage was added to
+   ``BigIntOperationsTest.py``.
+
 -  **Python 2:** Fix, the ``builtins`` hard import helper was emitted
    for Python 2, which has ``__builtin__`` instead, and the registry
    used the name ``builtin``. The helper is now guarded for Python 3 and
@@ -377,6 +433,12 @@ Bug Fixes
    in CPython order before the metaclass call, and metaclass
    replacements are checked with CPython's error and exception context
    behavior.
+
+-  **Python 3.10+:** Fix, ``match`` statements with ``or`` patterns
+   asserted when a branch performed its assignments in the pattern
+   condition instead of having assignment statements of its own. Branch
+   conditions without own assignments now contribute no statements,
+   allowing condition assignments in ``or`` pattern branches.
 
 -  **Python 3.11/3.12:** Fix, ``BaseExceptionGroup.split`` and
    ``subgroup`` rejected Nuitka compiled functions as predicates,
@@ -562,6 +624,18 @@ Bug Fixes
    ``DuplicateHandle`` preserving inheritability, empty slots stay
    empty, and stale invalid handles are not republished.
 
+-  **Windows:** Fix, MinGW64 GNU ld's ``(.rsrc) is too large``
+   diagnostic was treated as fatal even though the link succeeds and
+   Nuitka adds resources after linking. The diagnostic is now ignored.
+
+-  **Windows:** Fix, PE checksum calculation used
+   ``MapFileAndCheckSumA/W``, which converted filenames through the ANSI
+   code page and failed for non-ASCII paths. It now opens the file, maps
+   it with ``CreateFileMappingW``, and calls ``CheckSumMappedFile`` on
+   the mapping, checks empty or oversized files and mapping or checksum
+   failures explicitly, and retries transient ``IOError`` and
+   ``OSError`` failures.
+
 -  **macOS:** Fix, code signing a large standalone program could fail
    when the list of files exceeded the command line length limit, e.g.
    for ``torch`` builds. ``codesign`` is now invoked in batches that fit
@@ -715,6 +789,18 @@ Bug Fixes
    implement CPython-compatible errors including Python 3.15
    translation, and dictionary updates reuse the same runtime helpers.
 
+-  **Compatibility:** Fix, unpacking in calls, classes, and dictionary,
+   list, set, and tuple displays evaluated all star operands before
+   merging them instead of interleaving evaluation and merging like
+   CPython 3.9 and later, so side effects and error ordering could
+   differ. Star operands are now evaluated and merged incrementally,
+   dictionary merge and keyword validation are shared through
+   ``complex_call_helper_dict_merge`` and
+   ``complex_call_helper_dict_validate``, duplicate-key and non-string
+   keyword errors match CPython including Python 3.5 intersection
+   semantics, and set add/update and dictionary update operations are
+   marked as potentially raising.
+
 -  **Module:** Fix, internal module loading and ``find_spec`` mishandled
    loader state: loader objects were shared so ``load_module`` and
    ``is_package`` could resolve the wrong entry, reloading internal
@@ -808,6 +894,13 @@ Bug Fixes
    permits a zero count under ``Py_GIL_DISABLED`` and is used in their
    ``tp_traverse`` implementations, and frame traversal asserts the
    exact frame type directly.
+
+-  **NoGIL:** Fix, the recursive annotation code object cache used
+   non-atomic loads and stores under ``Py_GIL_DISABLED``, so concurrent
+   threads could race on the cached code object. Cache reads now use
+   atomic acquire loads and initialization uses compare-exchange,
+   releasing the losing unmarshalled code object and reusing the
+   published one.
 
 -  **Onefile:** Fix, POSIX temporary directory creation only checked
    whether a path existed, so an attacker-controlled directory or
@@ -906,6 +999,10 @@ Bug Fixes
    must be installed in the environment running Nuitka, because Nuitka
    does not install build requirements automatically.
 
+-  **UI:** Fix, ``--project-name`` warned that it has no effect without
+   ``--project`` even when main entry points were provided. The warning
+   is now only emitted when no main entry points are given.
+
 -  **Watch:** Fix, Nuitka-Watch could select a Python installation
    without ``pipenv``, especially under Anaconda, and failed later. It
    now always requires ``pipenv`` for watched Python installations and
@@ -987,6 +1084,15 @@ Package Support
    when the ``conda-meta`` metadata shows MKL BLAS
    (``libblas-*_mkl.json``) and ``llvm-openmp`` metadata files.
 
+-  **Standalone:** Added implicit imports for the
+   ``jaxlib.mlir.dialects`` dependencies of
+   ``jax._src.lib.mlir.dialects``.
+
+-  **Standalone:** Added support for ``tensorflow_probability``, with
+   implicit imports for ``tensorflow_probability.python`` subpackages
+   when ``tensorflow`` is available and ``jax.scipy.linalg`` and
+   ``jax.scipy.special`` for its JAX backend modules.
+
 New Features
 ============
 
@@ -1049,6 +1155,15 @@ New Features
    profile contents change. C-level PGO handling moved into a dedicated
    ``PgoC`` module, ClangCL no longer assumes MSVC-compatible options,
    and Clang can use ``--pgo-c`` without LTO.
+
+-  **Release:** Added SHA256 checksum verification for pinned tool
+   downloads using ``tool-download-hashes.json``, with the new
+   ``--allow-download-checksum-mismatch`` option to accept changed
+   downloads explicitly. Downloads now use atomic cache replacement and
+   detect incomplete transfers, unverified HTTPS-to-HTTP fallback
+   prompts before using HTTP while pinned downloads keep automatic
+   fallback, and a checksum maintenance tool and documentation were
+   added, with the hash registry packaged with Nuitka.
 
 Optimization
 ============
@@ -1234,6 +1349,45 @@ Optimization
    handle copy failures and side effects, and sparse-copy coverage was
    added to the unpacking tests.
 
+-  **Optimization:** Frame caching is now decided during code generation
+   instead of static guard-mode classification during tree building.
+   Frames are cached only when they can be reached again in a loop or a
+   repeated function call, avoiding unnecessary cached frames and adding
+   caching in loops where it makes sense.
+
+-  **Optimization:** Package configuration files are now read by a
+   generated parser for the YAML subset they use instead of PyYAML, with
+   module entries parsed lazily when accessed, making typical
+   compilation about 37% faster than PyYAML with the C extension. Inline
+   PyYAML copies were removed, and general YAML files now use PyYAML
+   from the private pip space.
+
+-  **Optimization:** Precomputed the ``builtin_exception_specs`` mapping
+   from ``builtin_exception_names`` and reused it in
+   ``ExpressionBuiltinExceptionRef`` instead of building specs per call,
+   and added positional argument specs for ``UnicodeTranslateError``,
+   ``UnicodeDecodeError``, and ``UnicodeEncodeError``.
+
+-  **Optimization:** Added ``ExpressionTypeCheckMapping`` and
+   ``ExpressionTypeCheckMappingP2`` nodes with the
+   ``hasShapeSlotMappingSubscript`` shape query, folding mapping
+   protocol checks to constants for known builtin types and falling back
+   to ``PyMapping_Check``; keyword unpacking error handling now uses
+   them, Python 2 checks preserve old-style ``__getitem__`` lookup side
+   effects, and match type-check nodes are now marked Python 3.10+.
+
+-  **Optimization:** Added ``hasShapeFlagMatchSequence`` and
+   ``hasShapeFlagMatchMapping`` shape queries and folded
+   ``ExpressionMatchTypeCheckSequence`` and
+   ``ExpressionMatchTypeCheckMapping`` to constants when the value shape
+   determines the match type, with coverage added to
+   ``MatchingTest310.py``.
+
+-  **Optimization:** Class ``__prepare__`` namespace validation now uses
+   ``makeExpressionTypeCheckMapping`` instead of checking for a
+   ``__getitem__`` attribute, allowing shape-based folding and
+   ``PyMapping_Check`` semantics.
+
 Anti-Bloat
 ==========
 
@@ -1297,6 +1451,11 @@ Anti-Bloat
    configs continue, and a new ``decideBytecodeCache`` plugin hook
    vetoes bytecode caching for modules whose source transforms may be
    incomplete.
+
+-  **Packages:** Added replacements for the TensorFlow, JAX, and NumPy
+   distribution backends of ``tensorflow_probability`` so copying a
+   compiled distribution method calls ``clone()`` instead of
+   ``types.FunctionType()``.
 
 Organizational
 ==============
@@ -1469,6 +1628,10 @@ Organizational
    lists and run checks in chunks below the Windows command line length
    limit, preserving ``IFS`` and globbing state, and the specialized C
    and Python generators are checked without passing individual files.
+
+-  **Release:** Fixed the RST lint check to ignore ``unknown option:
+   "maxdepth"`` errors from rewritten raw directives, matching the
+   existing exceptions for other options.
 
 Tests
 =====
