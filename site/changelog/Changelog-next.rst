@@ -1301,7 +1301,7 @@ New Features
    not ``None`` is returned by identity, without truth testing or
    repeated evaluation.
 
-   .. code:: python
+   .. code:: text
 
       print(0 ?? fail())
       # 0, fail() is not called
