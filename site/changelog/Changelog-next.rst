@@ -11,7 +11,7 @@ This document outlines the changes for the upcoming **Nuitka**
 includes details on hot-fixes applied to the current stable release,
 |NUITKA_VERSION|.
 
-It currently covers changes up to version **4.5rc7**.
+It currently covers changes up to version **4.5rc8**.
 
 **************************************************
  **Nuitka** Release |NUITKA_VERSION_NEXT| (Draft)
@@ -407,6 +407,36 @@ Bug Fixes
    integer values. Boundary coverage was added to
    ``BigIntOperationsTest.py``.
 
+-  Fix, empty ``importlib.metadata`` selectable-group expressions and
+   the ``importlib_metadata`` backport generated a call with an empty
+   dictionary instead of ``SelectableGroups()`` without arguments.
+   Generated code is now shared between both modules, and
+   ``SelectableGroups`` is called without arguments when no pairs are
+   present.
+
+-  Fix, hard import call nodes that remained unspecialized or failed to
+   specialize did not record module usage attempts, so modules such as
+   ``ctypes``, ``importlib.metadata``, ``importlib_metadata``, and
+   ``importlib_resources`` could be omitted from compiled output.
+   Generated hard import call nodes now track usage through
+   ``makeHardModuleUsageAttempts``, package metadata and resource nodes
+   include their usage attempts, and the backport distribution call node
+   uses the correct base class.
+
+-  Fix, parent-bound hard submodule imports such as ``import
+   importlib.resources``, whose bound value differs from the full module
+   name, were not considered to have side effects even though they
+   populate ``sys.modules`` and bind attributes on the parent package.
+   They are now marked as having side effects, and exception raisability
+   is computed from allowed, guaranteed, and fromlist state instead of
+   side effects. Hard submodule import coverage was added to
+   ``ImportingTest.py``.
+
+-  Fix, Nuitka project files starting with a UTF-8 BOM were not parsed
+   for ``nuitka-project`` directives because the BOM remained on the
+   first line. A leading BOM is now stripped from the first line before
+   parsing option comments.
+
 -  **Python 2:** Fix, the ``builtins`` hard import helper was emitted
    for Python 2, which has ``__builtin__`` instead, and the registry
    used the name ``builtin``. The helper is now guarded for Python 3 and
@@ -433,6 +463,13 @@ Bug Fixes
    in CPython order before the metaclass call, and metaclass
    replacements are checked with CPython's error and exception context
    behavior.
+
+-  **Python 3.8+:** Fix, the ``LOOKUP_VARS`` helper converted every
+   failure from looking up ``__dict__`` into ``TypeError: vars()
+   argument must have __dict__ attribute``, swallowing exceptions other
+   than ``AttributeError``. On Python 3.8 and later only
+   ``AttributeError`` is converted, and other exceptions propagate
+   unchanged.
 
 -  **Python 3.10+:** Fix, ``match`` statements with ``or`` patterns
    asserted when a branch performed its assignments in the pattern
@@ -488,12 +525,26 @@ Bug Fixes
    outlined variables are not treated as closure cells in Python-source
    functions.
 
+-  **Python 3.12+:** Fix, the ``sys._getframemodulename`` replacement
+   released the converted depth argument before using it, read the
+   caller's argument again when delegating to the original function, and
+   could decrement it inconsistently. The converted index is now kept
+   alive until consumed, passed to the original function instead of
+   reading the caller's argument again, and decremented after the call
+   or on error and compiled-frame paths.
+
 -  **Python 3.13+:** Fix, functions without local variables did not
    publish a frame type description and frame storage pointer, so
    ``FrameLocalsProxy`` did not work. Frames now publish an empty type
    description and storage pointer, including pass-through closures
    without locals or free variables, and the empty locals assertion
    allows for this case.
+
+-  **Python 3.13+:** Fix, docstring indentation normalization did not
+   match CPython. Single-line docstrings now expand tabs and strip
+   leading spaces, while multiline docstrings are normalized through the
+   host Python compiler to apply CPython's indentation handling, also
+   shrinking the binary in the common case.
 
 -  **Python 3.14+:** Fix, ``NotImplemented`` was treated as having a
    constant truth value on Python 3.14, where truth-testing it raises
@@ -636,6 +687,21 @@ Bug Fixes
    failures explicitly, and retries transient ``IOError`` and
    ``OSError`` failures.
 
+-  **Windows:** Fix, the selected dependency scanner is now checked by
+   ``checkWin32DependencyToolAvailability`` before expensive
+   optimization or deleting the previous build, skipping the check when
+   cached scan results already cover the build. External build
+   directories not representable in the MBCS code page are rejected for
+   legacy Dependency Walker, and download failure messages point to
+   ``--assume-yes-for-downloads``.
+
+-  **Windows:** Fix, ``raiseWindowsError`` called ``GetLastError()``
+   separately for the code and formatted message and raised the
+   ``WindowsError`` compatibility alias, so exceptions could carry
+   inconsistent details or lack the proper Windows error type. The error
+   code is now captured once before formatting and raised through
+   ``ctypes.WinError``.
+
 -  **macOS:** Fix, code signing a large standalone program could fail
    when the list of files exceeded the command line length limit, e.g.
    for ``torch`` builds. ``codesign`` is now invoked in batches that fit
@@ -656,6 +722,12 @@ Bug Fixes
    Python before 3.14 independent of the Python major version, static
    linking is skipped for Debian Python 3.14 and later, and Debian
    Python 2 static archives are treated as non-PIC.
+
+-  **Container:** Fix, PyPA container compilation without a requested
+   Python version used whatever ``python3`` was default in the image. It
+   now prefers the matching current CPython in ``/opt/python`` and
+   otherwise selects the highest ABI-compatible interpreter available,
+   prefixing container commands with the resulting ``PATH`` setup.
 
 -  **Compatibility:** Fix, Unicode equality and inequality helpers read
    ``PyUnicode_GET_LENGTH`` and the string kind before ensuring legacy
@@ -1003,6 +1075,15 @@ Bug Fixes
    ``--project`` even when main entry points were provided. The warning
    is now only emitted when no main entry points are given.
 
+-  **UI:** Fix, Nuitka crashed when started with missing or unusable
+   stdout or stderr streams, e.g. from a service or parent process
+   without standard output, even when C compilation had succeeded. A new
+   ``isTerminalStream`` helper checks for ``isatty`` before querying
+   streams, progress bars disable for non-terminals, missing streams are
+   skipped when flushing and redirecting output, ``decodeData`` handles
+   missing ``sys.__stdout__``, and the SCons subprocess routes missing
+   stdout or stderr to the null output device.
+
 -  **Watch:** Fix, Nuitka-Watch could select a Python installation
    without ``pipenv``, especially under Anaconda, and failed later. It
    now always requires ``pipenv`` for watched Python installations and
@@ -1093,6 +1174,24 @@ Package Support
    when ``tensorflow`` is available and ``jax.scipy.linalg`` and
    ``jax.scipy.special`` for its JAX backend modules.
 
+-  **Standalone:** Added the missing implicit imports of
+   ``_xxsubinterpreters`` and ``_interpreters`` for
+   ``dependency_injector`` 4.47.0 through 4.48.1 modules, whose limited
+   ABI wheels query the current interpreter ID through these private
+   modules.
+
+-  **Standalone:** Added the ``zoneinfo._zoneinfo`` implicit dependency
+   for ``pandas._libs.tslibs.timezones`` on ``pandas`` 3.1 and later.
+
+-  **Standalone:** Added support for ``OpenGL`` package resources,
+   including ``raw/_declarations/*.dat`` data files, implicit imports
+   for the ``OpenGL`` and ``OpenGL.raw`` modules, and platform-specific
+   ``OpenGL.Tk`` backends, so OpenGL 4 declaration lookups work in
+   standalone builds.
+
+-  **Plugins:** Added the ``angle`` GLFW plugin package on Windows
+   alongside the native ``nt`` plugins.
+
 New Features
 ============
 
@@ -1164,6 +1263,34 @@ New Features
    prompts before using HTTP while pinned downloads keep automatic
    fallback, and a checksum maintenance tool and documentation were
    added, with the hash registry packaged with Nuitka.
+
+-  **Plugins:** Added standalone-mode warnings when ``QtMultimedia`` is
+   used without multimedia Qt plugins, suggesting
+   ``--include-qt-plugins=multimedia`` for media playback or capture, or
+   when multimedia plugins are included without using the module,
+   suggesting omitting the family.
+
+-  **Watch:** Added caching for shared ``pipenv`` virtual environments,
+   keyed by lock file contents and interpreter identity, so cases with
+   the same lock and Python reuse a complete virtual environment. Pipenv
+   runs isolate environment variables, failed syncs retry once in a
+   fresh virtualenv, lock files are resolved in temporary environments,
+   and compilation runs with the cached environment; ``--reset-pipenv``
+   recreates each shared environment once per Watch run.
+
+-  **UI:** Improved terminal message wrapping and error formatting.
+   Prose paragraphs now reflow using the actual stream or file
+   descriptor width while preserving paragraph breaks and unbroken URLs
+   and options, ``sysexit`` gained a ``wrap_text`` parameter enabled for
+   long download and rejection messages, interactive ``queryUser``
+   prompts are wrapped, and Windows console width is computed for the
+   selected descriptor, with zero-column terminals handled safely.
+
+-  **Container:** Added the ``--list-containers`` option to list
+   built-in container names and containers offered by active plugins and
+   exit, using the new ``getAvailableContainerNames`` helper. Plugin
+   container hooks are now exposed through ``Hooks`` and the plugin base
+   API.
 
 Optimization
 ============
@@ -1388,6 +1515,16 @@ Optimization
    ``__getitem__`` attribute, allowing shape-based folding and
    ``PyMapping_Check`` semantics.
 
+-  **Optimization:** Exception state analysis now tracks published and
+   preserved exception state through trace collections, removing unused
+   ``StatementPublishException``, frame exception preservation, and
+   restore statements when a safe runtime GIL is guaranteed. Unused
+   exception publication is replaced with traceback attachment
+   preserving line numbers and Python before 3.12 behavior, implicit and
+   explicit ``raise`` statements are split so only explicit re-raises
+   count as exception-state access, and unpublished exception state is
+   released only at return or loop exits leaving its scope.
+
 Anti-Bloat
 ==========
 
@@ -1456,6 +1593,21 @@ Anti-Bloat
    distribution backends of ``tensorflow_probability`` so copying a
    compiled distribution method calls ``clone()`` instead of
    ``types.FunctionType()``.
+
+-  **Packages:** Changed the ``pandas`` testing removal replacement to
+   delete ``from pandas import testing`` lines instead of assigning
+   ``testing = None``.
+
+-  **Packages:** Avoided auto-following optional dependencies in package
+   configurations where fallbacks exist: ``typing_extensions`` for
+   ``imgui_bundle``, ``numba``, ``numpy``, ``pathspec``, ``pygame``,
+   ``scipy``, and ``xarray``; ``packaging`` for ``PIL``; ``tomli`` for
+   ``pydantic.mypy`` without ``mypy``; ``pkg_resources`` for
+   ``pygame.pkgdata`` and ``pytz`` in standalone builds without
+   ``setuptools``; and ``importlib_metadata`` for
+   ``sqlalchemy.util.compat`` on Python 3.8 and later.
+   ``fsspec.compression`` and ``urllib3`` now avoid importing
+   ``backports.zstd`` when unavailable.
 
 Organizational
 ==============
@@ -1633,6 +1785,16 @@ Organizational
    "maxdepth"`` errors from rewritten raw directives, matching the
    existing exceptions for other options.
 
+-  **Project:** Added Windows code page reproduction guidance to the
+   agent references, covering process-specific manifests and isolated
+   Windows Sandbox locale procedures, and linked it from the
+   verification guide.
+
+-  **Docs:** Documented cached onefile payload validation in the
+   Developer Manual, including the CRC32 and timestamp-based metadata
+   checks, their performance purpose, and the non-security trust
+   assumptions.
+
 Tests
 =====
 
@@ -1662,6 +1824,12 @@ Tests
 -  Restricted ``testSharedDefaults`` in ``ClosureThreadedTest313.py`` to
    Python 3.14.7 and later or GIL builds, because free-threaded CPython
    before 3.14.7 races when replacing ``__defaults__`` (gh-154821).
+
+-  Added a container compilation test suite covering
+   ``--list-containers``, standalone and onefile compilation, report
+   completion, and image reuse, and added the
+   ``wasCompilationSuccessful`` compilation report helper for use in
+   Nuitka-Watch.
 
 Cleanups
 ========
@@ -1787,6 +1955,9 @@ Cleanups
    ``Nuitka_ResourceReaderFiles_nb_truediv`` after the
    ``Nuitka_ResourceReaderFiles_Type`` definition to avoid duplicate
    static declaration warnings and a forward declaration.
+
+-  Replaced manual ``os.path.dirname`` and ``os.path.join`` sibling-path
+   construction with the ``getFilenameNextTo`` helper.
 
 Summary
 =======
