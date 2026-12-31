@@ -42,6 +42,7 @@ from nuitka.utils.Hashing import getHashFromValues
 from nuitka.utils.Jinja2 import getTemplate
 from nuitka.utils.ReExecute import callExecProcess
 from nuitka.utils.Rest import makeTable
+from nuitka.utils.Utils import decoratorRetries
 from regression_utils import (
     DEFAULT_WAIT_TIME,
     DESKTOP_DEVICES,
@@ -1770,6 +1771,14 @@ def runPostProcessing():
     cleanBuildSVGs()
 
 
+@decoratorRetries(
+    logger=website_logger,
+    purpose="upload the website",
+    consequence="the website could not be uploaded",
+    attempts=10,
+    sleep_time=30,
+    exception_type=subprocess.CalledProcessError,
+)
 def runDeploymentCommand():
     # spell-checker: ignore apidoc,buildinfo,doctrees
 

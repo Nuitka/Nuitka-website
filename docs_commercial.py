@@ -144,7 +144,14 @@ def _s3_client(target: str):
         region_name=required["DOCS_S3_REGION"],
         aws_access_key_id=required[f"{prefix}_ACCESS_KEY_ID"],
         aws_secret_access_key=required[f"{prefix}_SECRET_ACCESS_KEY"],
-        config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
+        config=Config(
+            signature_version="s3v4",
+            s3={"addressing_style": "path"},
+            retries={
+                "mode": "standard",
+                "total_max_attempts": 10,
+            },
+        ),
     )
     return client, required[f"{prefix}_BUCKET"]
 
